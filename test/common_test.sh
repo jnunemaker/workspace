@@ -330,6 +330,14 @@ WORKSPACE_PROVIDER="conductor"
 WORKSPACE_ROOT_PATH="/provider/root"
 assert_false "control characters in identity hook output are rejected" resolve_workspace_identity
 
+for padded_name in ' padded' 'padded '; do
+  printf '#!/bin/sh\nprintf "%%s\\n" "%s"\n' "$padded_name" > bin/workspace-identity-hook
+  assert_false "surrounding spaces in identity hook output are rejected" resolve_workspace_identity
+done
+printf '#!/bin/sh\nprintf "%%s\\n" "interior space"\n' > bin/workspace-identity-hook
+assert_true "interior spaces in identity hook output are preserved" resolve_workspace_identity
+assert_equal "identity includes its interior space" "interior space" "$WORKSPACE_NAME"
+
 mkdir -p "$TEST_TMP/failing-identity-hook/bin" && cd "$TEST_TMP/failing-identity-hook"
 cat > bin/workspace-identity-hook <<'SCRIPT'
 #!/bin/sh

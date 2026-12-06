@@ -203,6 +203,12 @@ resolve_workspace_identity() {
     fi
     if [ -n "$_hook_workspace_name" ]; then
       validate_workspace_identity "$_hook_workspace_name" "bin/workspace-identity-hook output" || return 1
+      case "$_hook_workspace_name" in
+        ' '*|*' ')
+          err "bin/workspace-identity-hook output must not start or end with a space"
+          return 1
+          ;;
+      esac
       WORKSPACE_NAME="$_hook_workspace_name"
       WORKSPACE_IDENTITY_SOURCE="bin/workspace-identity-hook"
     fi
