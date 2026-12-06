@@ -630,24 +630,23 @@ _claude_settings_json() {
 
 # Merge Workspace entries into a JSON provider config with a Ruby generator
 # that prints the merged file, creating the file when it is missing. Linked,
-# unparseable, or Ruby-less configs are left unchanged with a warning. Returns
-# 1 only when the generator succeeded but its output could not be written, so
-# callers can tell a refused merge from a failed write.
+# unparseable, or Ruby-less configs are left unchanged. Returns 2 when the
+# generator refuses a merge, allowing the caller to show its rejection reason.
 _ensure_json_provider_config() {
   _json_config="$1"
   _json_generator="$2"
   _json_entries="$3"
 
   if _linked_provider_config "$_json_config"; then
-    return 0
+    return 1
   elif ! command -v ruby >/dev/null 2>&1; then
     warn "Ruby is not available — skipped $_json_entries in $_json_config"
-    return 0
+    return 1
   fi
 
   _json_existed=false
   [ ! -f "$_json_config" ] || _json_existed=true
-  _json_status=0
+  _json_status=2
   if _json_output=$("$_json_generator" "$_json_config"); then
     if printf '%s\n' "$_json_output" | _atomic_write "$_json_config" 644; then
       if [ "$_json_existed" = true ]; then
@@ -754,11 +753,15 @@ _t3_project_json() {
 # never merged and gets none.
 _t3_notices=""
 _path_has_symlink_component t3.json || _t3_notices=$(_t3_project_json t3.json notices || true)
-if _ensure_json_provider_config t3.json _t3_project_json "T3 Code scripts"; then
+_t3_status=0
+_ensure_json_provider_config t3.json _t3_project_json "T3 Code scripts" || _t3_status=$?
+if [ "$_t3_status" -eq 0 ] || [ "$_t3_status" -eq 2 ]; then
   printf '%s\n' "$_t3_notices" | while IFS= read -r _t3_notice; do
     [ -z "$_t3_notice" ] || warn "$_t3_notice"
   done
-  [ ! -f t3.json ] || detail "In T3 Code, import Bootstrap workspace once: Actions → From t3.json"
+fi
+if [ "$_t3_status" -eq 0 ]; then
+  detail "In T3 Code, import Bootstrap workspace once: Actions → From t3.json"
 fi
 
 # ── Add .workspace to .gitignore ────────────────────────────────

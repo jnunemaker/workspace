@@ -506,6 +506,7 @@ t3_other_setup_output=$(sh "$WORKSPACE_HOME/lib/init.sh" 2>&1)
 assert_true "t3.json keeps the project's setup script first" ruby -rjson -e 'setup = JSON.parse(File.read("t3.json")).fetch("scripts").find { |script| script["runOnWorktreeCreate"] }; exit(setup["command"] == "bin/setup")'
 assert_true "t3.json adds bootstrap as a plain script beside another setup script" ruby -rjson -e 'script = JSON.parse(File.read("t3.json")).fetch("scripts").find { |script| script["command"] == "bin/workspace bootstrap" }; exit(script && !script.key?("runOnWorktreeCreate"))'
 assert_true "init warns when another script is T3's setup" sh -c 'case "$1" in *"already runs \"Setup\""*) exit 0;; *) exit 1;; esac' sh "$t3_other_setup_output"
+assert_true "init shows the import hint after writing T3 scripts" sh -c 'case "$1" in *"import Bootstrap workspace"*) exit 0;; *) exit 1;; esac' sh "$t3_other_setup_output"
 
 app_dir=$(create_fake_app "init-t3-unwritable-other-setup")
 cd "$app_dir"
@@ -537,12 +538,15 @@ t3_limit_before=$(cat t3.json)
 t3_limit_output=$(sh "$WORKSPACE_HOME/lib/init.sh" 2>&1)
 assert_true "init explains T3's script limit" sh -c 'case "$1" in *"50-script limit"*) exit 0;; *) exit 1;; esac' sh "$t3_limit_output"
 assert_equal "t3.json over T3's script limit is left unchanged" "$t3_limit_before" "$(cat t3.json)"
+assert_false "init does not suggest importing a T3 file over the script limit" sh -c 'case "$1" in *"import Bootstrap workspace"*) exit 0;; *) exit 1;; esac' sh "$t3_limit_output"
 
 app_dir=$(create_fake_app "init-invalid-t3-project")
 cd "$app_dir"
 printf '{not json "workspace run"' > t3.json
-assert_true "init tolerates unparseable t3.json" run_init
+invalid_t3_output=$(sh "$WORKSPACE_HOME/lib/init.sh" 2>&1)
+assert_equal "init tolerates unparseable t3.json" "0" "$?"
 assert_equal "unparseable t3.json left unchanged" '{not json "workspace run"' "$(cat t3.json)"
+assert_false "init does not suggest importing malformed JSON" sh -c 'case "$1" in *"import Bootstrap workspace"*) exit 0;; *) exit 1;; esac' sh "$invalid_t3_output"
 
 app_dir=$(create_fake_app "init-linked-t3-project")
 cd "$app_dir"
