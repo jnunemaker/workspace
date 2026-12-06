@@ -108,7 +108,8 @@ assert_true "default info has no suffix" output_has "$output" '^Database suffix:
 assert_true "info honors explicit URL" output_has "$output" '^URL: https://app.example.test$'
 assert_true "default info reports standard block" output_has "$output" '^Ports: 3000-3009$'
 
-literal_root=$(create_fake_root 'info\tools')
+literal_root="$TEST_TMP/root-info\tools"
+mkdir -p "$literal_root"
 literal_info=$(CONDUCTOR_ROOT_PATH="$literal_root" CONDUCTOR_WORKSPACE_NAME="literal-path" sh "$WORKSPACE_HOME/lib/info.sh")
 printf '%s\n' "$literal_info" > "$TEST_TMP/info-literal.out"
 assert_true "info prints backslashes literally in the root path" grep -Fxq "Root: $literal_root" "$TEST_TMP/info-literal.out"
