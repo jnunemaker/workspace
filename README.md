@@ -152,7 +152,8 @@ validated but never silently rewritten or truncated. This keeps `bootstrap`,
 a provider display-name, directory, or branch rename.
 
 An identity hook prints the established workspace name without the leading
-underscore. It may print nothing to defer to provider/Git detection. Workspace
+underscore or surrounding spaces. It may print nothing to defer to provider/Git
+detection. Workspace
 exports `WORKSPACE_PROVIDER`, `WORKSPACE_ROOT_PATH`, and the detected
 `WORKSPACE_NAME` while invoking it. Once either marker exists, the hook is not
 called. A non-empty `.conductor-workspace` remains authoritative for the
