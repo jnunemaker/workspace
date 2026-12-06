@@ -88,6 +88,17 @@ assert_true "settings.toml has shim setup script" grep -q 'setup = "bin/workspac
 assert_true "settings.toml has shim run script" grep -q 'run = "bin/workspace run"' .conductor/settings.toml
 assert_true "settings.toml has shim archive script" grep -q 'archive = "bin/workspace archive"' .conductor/settings.toml
 
+app_dir=$(create_fake_app "init-rubyopt-output")
+cd "$app_dir"
+printf '%s\n' '{"scripts":{"setup":"echo ready"}}' > conductor.json
+assert_true "init works with the Ruby verbose version flag" env RUBYOPT=-v "$WORKSPACE_HOME/bin/workspace" init >/dev/null 2>&1
+assert_true "migrated Conductor config starts with TOML" grep -q '^"\$schema" = ' .conductor/settings.toml
+assert_false "Ruby version output stays out of migrated Conductor config" grep -q '^ruby ' .conductor/settings.toml
+assert_true "Claude config remains parseable with RUBYOPT" ruby -rjson -e 'JSON.parse(File.read(".claude/settings.json"))' 2>/dev/null
+assert_true "T3 config remains parseable with RUBYOPT" ruby -rjson -e 'JSON.parse(File.read("t3.json"))' 2>/dev/null
+
+cd "$TEST_TMP/init-conductor"
+
 # ── init: creates .superconductor/config.json ───────────────────
 
 assert_true ".superconductor/config.json created" [ -f .superconductor/config.json ]
