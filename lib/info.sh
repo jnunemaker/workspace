@@ -61,12 +61,12 @@ fi
 # a port. Before registration, the resolved port can still be provisional.
 _workspace_url=$(workspace_app_url "$BASE_PORT")
 
-echo "Provider: $_provider"
-echo "Workspace: $_workspace_name"
-echo "Identity source: $WORKSPACE_IDENTITY_SOURCE"
-echo "Root: $_workspace_root"
-echo "Database suffix: $_workspace_suffix"
-echo "URL: $_workspace_url"
+printf 'Provider: %s\n' "$_provider"
+printf 'Workspace: %s\n' "$_workspace_name"
+printf 'Identity source: %s\n' "$WORKSPACE_IDENTITY_SOURCE"
+printf 'Root: %s\n' "$_workspace_root"
+printf 'Database suffix: %s\n' "$_workspace_suffix"
+printf 'URL: %s\n' "$_workspace_url"
 echo "Ports: ${BASE_PORT}-$((BASE_PORT + 9))"
 echo "  App: $BASE_PORT"
 if [ "$USES_CADDY" = "true" ]; then
