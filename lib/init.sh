@@ -265,7 +265,7 @@ _ensure_codex_cleanup() {
 # is missing, malformed, or carries a field outside that documented set, so the
 # caller can leave the original in place rather than emit schema-invalid output.
 _conductor_json_to_toml() {
-  ruby -e '
+  RUBYOPT= ruby -e '
     require "json"
 
     def esc(s)
@@ -593,7 +593,7 @@ fi
 # Print .claude/settings.json with the Workspace hooks merged in, reading the
 # existing file when present. Fails, printing nothing, on unparseable input.
 _claude_settings_json() {
-  ruby -rjson -e '
+  RUBYOPT= ruby -rjson -e '
     path = ARGV.fetch(0)
     settings = File.exist?(path) ? JSON.parse(File.read(path)) : {}
     raise "settings must be an object" unless Hash === settings
@@ -693,7 +693,7 @@ _ensure_json_provider_config .claude/settings.json _claude_settings_json "Claude
 # prints the notices for the user, one per line: the setup-script advice, or
 # the script-limit reason for a refused merge; a malformed file prints none.
 _t3_project_json() {
-  ruby -rjson -e '
+  RUBYOPT= ruby -rjson -e '
     path, mode = ARGV
     notices = []
     begin
