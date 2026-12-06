@@ -130,6 +130,10 @@ workspace_registry_lock_owned() {
 wait_for_workspace_registry_lock() {
   _registry_lock_attempt=0
   _registry_lock_attempts="${WORKSPACE_REGISTRY_LOCK_ATTEMPTS:-6000}"
+  if ! [ "$_registry_lock_attempts" -ge 0 ] 2>/dev/null; then
+    err "WORKSPACE_REGISTRY_LOCK_ATTEMPTS must be a non-negative integer"
+    return 1
+  fi
   until acquire_workspace_registry_lock; do
     _registry_lock_attempt=$((_registry_lock_attempt + 1))
     if [ -n "${PWD:-}" ] && [ ! -d "$PWD" ]; then
