@@ -630,8 +630,8 @@ _claude_settings_json() {
 
 # Merge Workspace entries into a JSON provider config with a Ruby generator
 # that prints the merged file, creating the file when it is missing. Linked,
-# unparseable, or Ruby-less configs are left unchanged. Returns 2 when the
-# generator refuses a merge, allowing the caller to show its rejection reason.
+# unparseable, or Ruby-less configs are left unchanged. Return 0 after writing,
+# 2 when the generator refuses a merge, and 1 for other skipped or failed writes.
 _ensure_json_provider_config() {
   _json_config="$1"
   _json_generator="$2"
