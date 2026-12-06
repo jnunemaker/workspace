@@ -321,11 +321,12 @@ for limit in abc 2.5 -1 999999999999999999999; do
       . "$1/lib/common.sh"
       . "$1/lib/registry.sh"
       WORKSPACE_GIT_COMMON_DIR="$2"
-      wait_for_workspace_registry_lock || exit 1
+      wait_for_workspace_registry_lock 2>"$3" || exit 1
       release_workspace_registry_lock
-    ' sh "$WORKSPACE_HOME" "$WORKSPACE_GIT_COMMON_DIR" >"$lock_limit_output" 2>&1
+    ' sh "$WORKSPACE_HOME" "$WORKSPACE_GIT_COMMON_DIR" "$lock_limit_output"
   assert_true "invalid attempt limit names the setting" \
     grep -q 'WORKSPACE_REGISTRY_LOCK_ATTEMPTS must be a non-negative integer' "$lock_limit_output"
+  assert_false "invalid attempt limit leaves no lock" [ -L "$WORKSPACE_GIT_COMMON_DIR/workspace/prune.lock" ]
 done
 
 # Lock files created by older workspace versions are recovered after their
