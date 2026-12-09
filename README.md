@@ -47,7 +47,7 @@ bin/workspace run
 bin/workspace archive
 ```
 
-Claude Code, Codex, T3 Code, Conductor, Superset, and Superconductor use the same
+Claude Code, Codex, T3 Code, Paseo, Conductor, Superset, and Superconductor use the same
 `bin/workspace` entrypoint from their generated project configuration. The root checkout keeps
 using the application's ordinary `bin/setup`, `bin/update`, and `bin/dev`
 commands.
@@ -94,7 +94,7 @@ Workspace lifecycle commands never invoke `bin/update`.
 
 `workspace init` creates a committed project entrypoint at `bin/workspace` and a
 minimum revision contract at `.workspace-version`. Generated Claude Code, Codex,
-T3 Code, Conductor, Superset, and Superconductor commands use this entrypoint. It first tries
+T3 Code, Paseo, Conductor, Superset, and Superconductor commands use this entrypoint. It first tries
 `workspace` on `PATH`, then `${WORKSPACE_HOME:-$HOME/.workspace}/bin/workspace`,
 so provider shells do not need to load user dotfiles. A missing install prints
 the one-time install command; an older install prints the exact update command.
@@ -256,6 +256,40 @@ T3 has no teardown script. Run **Archive workspace** before deleting a thread's
 worktree, or let the shared Git registry clean up after T3 removes it: the
 next `workspace bootstrap` or `workspace run` reconciles removed worktrees,
 and `workspace prune` does it on demand.
+
+## Paseo worktrees
+
+Paseo reads `paseo.json` from the repository root of the base branch a new
+worktree is created from, so commit it before creating worktrees. `workspace
+init` creates it, or merges into an existing one, with:
+
+- `worktree.setup` running `bin/workspace bootstrap` once Paseo creates a
+  worktree.
+- `worktree.teardown` running `bin/workspace archive` when the worktree's last
+  workspace is archived, before Paseo removes the directory, with
+  `teardownTimeoutMs` raised to 15 minutes. Paseo's one-minute default is
+  shorter than archive's wait for another lifecycle command to finish. If
+  teardown fails or times out, Paseo still archives the workspace but leaves
+  the worktree on disk.
+- **run** and **workspace-info** scripts that use `bin/workspace`. Run is a
+  plain script rather than a Paseo service: Workspace assigns its own block of
+  ten ports, which Paseo's single `PASEO_PORT` cannot describe, so Paseo's
+  service proxy is not used. `bin/workspace info` shows the app URL.
+
+Paseo worktrees are linked Git worktrees, so they use the [stable Git
+identity](#stable-database-identity) and the shared registry. Existing keys
+are kept, exact legacy `workspace <command>` commands move to the shim, and
+scripts are added only when none already runs that command; a taken name gets
+a `workspace-` prefix. A setup or teardown the project already has is kept and
+reported instead of replaced: add the Workspace command to it, since both
+accept an array of commands that run in order. An unparseable or linked
+`paseo.json` is left unchanged. Merging needs Ruby; without it `workspace init`
+skips `paseo.json` with a warning.
+
+A Claude Code agent in a Paseo worktree also runs the SessionStart hook. Both
+bootstraps take the shared registry lock, so whichever runs second waits, and
+the hook's `bootstrap --once` returns at once when the worktree is already set
+up.
 
 ## Codex worktrees
 
