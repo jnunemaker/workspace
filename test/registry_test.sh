@@ -340,6 +340,52 @@ assert_true "upgraded lock publishes owner atomically" [ "$(readlink "$git_root/
 release_workspace_registry_lock
 unset WORKSPACE_REGISTRY_LOCK_ATTEMPTS
 
+# Only one waiter may remove a dead owner's lock. uutils mkdir 0.10 (Ubuntu
+# 26.04) can report success to the loser of a simultaneous mkdir, so this
+# stand-in reports success for an existing directory, as that loser sees it.
+race_mkdir_bin="$TEST_TMP/race-mkdir-bin"
+mkdir -p "$race_mkdir_bin"
+cat > "$race_mkdir_bin/mkdir" <<'EOF'
+#!/bin/sh
+for _mkdir_target in "$@"; do :; done
+"$WORKSPACE_TEST_REAL_MKDIR" "$@" 2>/dev/null || [ -d "$_mkdir_target" ]
+EOF
+chmod +x "$race_mkdir_bin/mkdir"
+registry_lock="$git_root/.git/workspace/prune.lock"
+WORKSPACE_TEST_REAL_MKDIR=$(command -v mkdir)
+export WORKSPACE_TEST_REAL_MKDIR
+acquire_with_race_mkdir() (
+  PATH="$race_mkdir_bin:$PATH"
+  acquire_workspace_registry_lock
+)
+
+ln -s 99999999 "$registry_lock"
+mkdir "$registry_lock.reaper"
+assert_false "an older version's reaper keeps other waiters out" acquire_with_race_mkdir
+assert_equal "dead owner's lock stays with the reaper" "99999999" "$(readlink "$registry_lock")"
+rmdir "$registry_lock.reaper"
+
+: > "$registry_lock.reaper"
+assert_false "a held reaper keeps other waiters out" acquire_with_race_mkdir
+assert_equal "held reaper leaves the dead owner's lock" "99999999" "$(readlink "$registry_lock")"
+
+# An abandoned reaper, file or older directory, is cleared after a minute.
+for abandoned_kind in file directory; do
+  if [ "$abandoned_kind" = directory ]; then
+    mkdir "$registry_lock.reaper"
+  fi
+  touch -t 202001010000 "$registry_lock.reaper"
+  assert_false "abandoned $abandoned_kind reaper is not reaped through" acquire_with_race_mkdir
+  assert_false "abandoned $abandoned_kind reaper is cleared" [ -e "$registry_lock.reaper" ]
+done
+assert_true "dead owner's lock is recovered once the reaper is free" acquire_with_race_mkdir
+assert_equal "recovered lock names its new owner" "$$" "$(readlink "$registry_lock")"
+assert_false "recovery leaves no reaper behind" [ -e "$registry_lock.reaper" ]
+release_workspace_registry_lock
+# Leave no lock or reaper for later tests, even when these assertions fail.
+rm -f "$registry_lock" "$registry_lock.reaper" 2>/dev/null
+rmdir "$registry_lock.reaper" 2>/dev/null || true
+
 sleep 30 &
 other_lock_owner=$!
 ln -s "$other_lock_owner" "$git_root/.git/workspace/prune.lock"

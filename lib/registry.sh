@@ -88,18 +88,21 @@ acquire_workspace_registry_lock() {
   esac
 
   # Serialize stale-owner removal so two waiters cannot remove a replacement
-  # lock. An abandoned reaper is recoverable after one minute.
+  # lock. Some mkdir implementations report success to both simultaneous
+  # callers, so noclobber creates the reaper: one regular file, or a loss to
+  # an existing reaper, including a directory from an older Workspace version.
+  # An abandoned reaper is recoverable after one minute.
   _workspace_lock_reaper="$_workspace_lock.reaper"
-  if ! mkdir "$_workspace_lock_reaper" 2>/dev/null; then
+  if ! (set -C; : > "$_workspace_lock_reaper") 2>/dev/null; then
     if find "$_workspace_lock_reaper" -prune -mmin +1 2>/dev/null | grep -q .; then
-      rmdir "$_workspace_lock_reaper" 2>/dev/null || true
+      rm -f "$_workspace_lock_reaper" 2>/dev/null || rmdir "$_workspace_lock_reaper" 2>/dev/null || true
     fi
     return 1
   fi
   if [ "$(readlink "$_workspace_lock" 2>/dev/null || true)" = "$_workspace_lock_owner" ]; then
     rm -f "$_workspace_lock"
   fi
-  rmdir "$_workspace_lock_reaper" 2>/dev/null || true
+  rm -f "$_workspace_lock_reaper"
   ln -s "$$" "$_workspace_lock" 2>/dev/null
 }
 
