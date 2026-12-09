@@ -142,19 +142,14 @@ assert_true "t3.json created" [ -f t3.json ]
 assert_true "t3.json declares its schema" ruby -rjson -e 'exit(JSON.parse(File.read("t3.json"))["$schema"] == "https://t3.codes/schema/t3.json")'
 assert_true "t3.json bootstraps new worktrees before the agent starts" ruby -rjson -e 'exit(JSON.parse(File.read("t3.json")).fetch("scripts").any? { |script| script["command"] == "bin/workspace bootstrap" && script["runOnWorktreeCreate"] == true && script["async"] == false })'
 assert_true "t3.json has shim run, info, and archive scripts" ruby -rjson -e 'commands = JSON.parse(File.read("t3.json")).fetch("scripts").map { |script| script["command"] }; exit(["bin/workspace run", "bin/workspace info", "bin/workspace archive"].all? { |command| commands.include?(command) })'
-t3_project_before=$(cat t3.json)
-run_init
-assert_equal "t3.json unchanged on re-init" "$t3_project_before" "$(cat t3.json)"
-
 # ── Paseo project config ──────────────────────────────────────────
 
-assert_true "paseo.json created" [ -f paseo.json ]
-assert_true "paseo.json bootstraps new worktrees" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("worktree", "setup") == "bin/workspace bootstrap")'
-assert_true "paseo.json archives on teardown" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("worktree", "teardown") == "bin/workspace archive")'
-assert_true "paseo.json teardown outlasts the registry lock wait" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("worktree", "teardownTimeoutMs") == 900_000)'
-assert_true "paseo.json has plain run and info scripts" ruby -rjson -e 'scripts = JSON.parse(File.read("paseo.json")).fetch("scripts"); exit(scripts == { "run" => { "command" => "bin/workspace run" }, "workspace-info" => { "command" => "bin/workspace info" } })'
+assert_true "paseo.json bootstraps, archives with a long timeout, and adds plain scripts" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")) == { "worktree" => { "setup" => "bin/workspace bootstrap", "teardown" => "bin/workspace archive", "teardownTimeoutMs" => 900_000 }, "scripts" => { "run" => { "command" => "bin/workspace run" }, "info" => { "command" => "bin/workspace info" } } })'
+
+t3_project_before=$(cat t3.json)
 paseo_project_before=$(cat paseo.json)
 run_init
+assert_equal "t3.json unchanged on re-init" "$t3_project_before" "$(cat t3.json)"
 assert_equal "paseo.json unchanged on re-init" "$paseo_project_before" "$(cat paseo.json)"
 
 cleanup_command=$(codex_cleanup_command .codex/environments/environment.toml)
@@ -588,34 +583,26 @@ assert_false "init gives no import hint for a linked t3.json" sh -c 'case "$1" i
 app_dir=$(create_fake_app "init-merge-paseo-project")
 cd "$app_dir"
 cat > paseo.json <<'EOF'
-{"metadataGeneration":{"title":{"instructions":"Short"}},"worktree":{"setup":["workspace bootstrap","npm run build"],"terminals":[{"name":"Shell"}]},"scripts":{"run":{"command":"npm start","type":"service"},"test":{"command":"bin/rails test"}}}
+{"metadataGeneration":{"title":{"instructions":"Short"}},"worktree":{"setup":["bin/workspace bootstrap","npm run build"],"terminals":[{"name":"Shell"}]},"scripts":{"run":{"command":"npm start","type":"service"},"test":{"command":"bin/rails test"}}}
 EOF
 paseo_merge_output=$(sh "$WORKSPACE_HOME/lib/init.sh" 2>&1)
 assert_true "paseo.json keeps existing keys" ruby -rjson -e 'project = JSON.parse(File.read("paseo.json")); exit(project.dig("metadataGeneration", "title", "instructions") == "Short" && project.dig("worktree", "terminals") == [{ "name" => "Shell" }])'
-assert_true "paseo.json upgrades a legacy setup command in place" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("worktree", "setup") == ["bin/workspace bootstrap", "npm run build"])'
+assert_true "paseo.json keeps a setup that already bootstraps" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("worktree", "setup") == ["bin/workspace bootstrap", "npm run build"])'
 assert_true "paseo.json gains teardown" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("worktree", "teardown") == "bin/workspace archive")'
 assert_true "paseo.json keeps the project's run script" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("scripts", "run") == { "command" => "npm start", "type" => "service" })'
 assert_true "paseo.json adds Workspace run under another name" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("scripts", "workspace-run", "command") == "bin/workspace run")'
 assert_false "init gives no advice when Paseo setup already bootstraps" sh -c 'case "$1" in *"own worktree"*) exit 0;; *) exit 1;; esac' sh "$paseo_merge_output"
 assert_true "init reminds to commit paseo.json" sh -c 'case "$1" in *"Commit paseo.json"*) exit 0;; *) exit 1;; esac' sh "$paseo_merge_output"
 
-# Paseo's own setup and teardown stay; init says what to add.
+# Paseo's own setup stays and init says what to add. A line of a multiline
+# teardown that already archives counts.
 app_dir=$(create_fake_app "init-paseo-other-lifecycle")
 cd "$app_dir"
-printf '%s\n' '{"worktree":{"setup":"npm install\nbin/rails db:prepare","teardown":["bin/cleanup"]}}' > paseo.json
+printf '%s\n' '{"worktree":{"setup":["npm install"],"teardown":"bin/cleanup\nbin/workspace archive\n"}}' > paseo.json
 paseo_other_output=$(sh "$WORKSPACE_HOME/lib/init.sh" 2>&1)
-assert_true "paseo.json keeps the project's setup" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("worktree", "setup") == "npm install\nbin/rails db:prepare")'
-assert_true "paseo.json keeps the project's teardown" ruby -rjson -e 'worktree = JSON.parse(File.read("paseo.json")).fetch("worktree"); exit(worktree["teardown"] == ["bin/cleanup"] && !worktree.key?("teardownTimeoutMs"))'
+assert_true "paseo.json keeps the project's setup and teardown" ruby -rjson -e 'worktree = JSON.parse(File.read("paseo.json")).fetch("worktree"); exit(worktree == { "setup" => ["npm install"], "teardown" => "bin/cleanup\nbin/workspace archive\n" })'
 assert_true "init warns about Paseo's own setup" sh -c 'case "$1" in *"own worktree setup; add bin/workspace bootstrap"*) exit 0;; *) exit 1;; esac' sh "$paseo_other_output"
-assert_true "init warns about Paseo's own teardown" sh -c 'case "$1" in *"own worktree teardown; add bin/workspace archive"*) exit 0;; *) exit 1;; esac' sh "$paseo_other_output"
-
-# A setup line that already bootstraps counts, even in a multiline string.
-app_dir=$(create_fake_app "init-paseo-multiline-setup")
-cd "$app_dir"
-printf '%s\n' '{"worktree":{"setup":"npm install\nworkspace bootstrap\n"}}' > paseo.json
-paseo_multiline_output=$(sh "$WORKSPACE_HOME/lib/init.sh" 2>&1)
-assert_true "paseo.json upgrades a legacy line in a multiline setup" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("worktree", "setup") == "npm install\nbin/workspace bootstrap\n")'
-assert_false "init gives no advice for a multiline setup that bootstraps" sh -c 'case "$1" in *"own worktree setup"*) exit 0;; *) exit 1;; esac' sh "$paseo_multiline_output"
+assert_false "init gives no advice for a multiline teardown that archives" sh -c 'case "$1" in *"own worktree teardown"*) exit 0;; *) exit 1;; esac' sh "$paseo_other_output"
 
 app_dir=$(create_fake_app "init-invalid-paseo-project")
 cd "$app_dir"

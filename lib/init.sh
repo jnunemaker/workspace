@@ -766,18 +766,12 @@ fi
 
 # ── Create Paseo project config ─────────────────────────────────
 #
-# Paseo reads paseo.json from the repository root on the base branch a
-# worktree is created from. worktree.setup runs once after it creates a
-# worktree and worktree.teardown runs when the last workspace using it is
-# archived, before the directory is removed; both run in the worktree and take
-# a command string or an array of commands. Paseo worktrees are linked Git
-# worktrees, so the generic Git identity applies. Teardown gets a longer limit
-# than Paseo's one-minute default because archive may wait up to ten minutes
-# for another lifecycle command to release the shared registry lock. Run is a
-# plain script, not a Paseo service: Workspace allocates its own block of ten
-# ports, which Paseo's single PASEO_PORT cannot describe. Existing files are
-# merged like t3.json, and a setup or teardown the project already runs is
-# reported instead of replaced.
+# Teardown gets a longer limit than Paseo's one-minute default because archive
+# may wait up to ten minutes for another lifecycle command to release the
+# shared registry lock. Run is a plain script, not a Paseo service: Workspace
+# allocates its own block of ten ports, which Paseo's single PASEO_PORT cannot
+# describe. A setup or teardown the project already runs is reported instead
+# of replaced.
 
 # Print paseo.json with the Workspace entries merged in, reading the existing
 # file when present. Fails, printing nothing, when the file is not a JSON
@@ -795,43 +789,30 @@ _paseo_project_json() {
       scripts = project["scripts"] ||= {}
       raise "scripts must be an object of objects" unless Hash === scripts && scripts.values.all? { |script| Hash === script }
 
-      legacy = /\A(\s*)(workspace (?:bootstrap|run|info|archive))(\s*)\z/
-      upgrade = lambda do |command|
-        next command unless String === command
-        command.lines.map { |line| line.sub(legacy) { "#{$1}bin/#{$2}#{$3}" } }.join
-      end
-
-      scripts.each_value { |script| script["command"] = upgrade.call(script["command"]) if script.key?("command") }
-
-      { "setup" => "bin/workspace bootstrap", "teardown" => "bin/workspace archive" }.each do |key, command|
+      { "setup" => ["bin/workspace bootstrap", "set up"], "teardown" => ["bin/workspace archive", "torn down"] }.each do |key, (command, done)|
         value = worktree[key]
-        value = Array === value ? value.map(&upgrade) : upgrade.call(value)
         commands = Array === value ? value : value.to_s.lines.map(&:strip)
         if commands.none? { |entry| String === entry && !entry.strip.empty? }
           worktree[key] = command
-          worktree["teardownTimeoutMs"] = 900_000 if key == "teardown" && !worktree.key?("teardownTimeoutMs")
-          next
+        elsif !commands.include?(command)
+          notices << "paseo.json already has its own worktree #{key}; add #{command} to it so Paseo worktrees are #{done}."
         end
-        worktree[key] = value
-        next if commands.include?(command)
-
-        notices << "paseo.json already has its own worktree #{key}; add #{command} to it so Paseo worktrees are #{key == "setup" ? "set up" : "torn down"}."
       end
+      worktree["teardownTimeoutMs"] ||= 900_000 if worktree["teardown"] == "bin/workspace archive"
 
-      { "run" => "bin/workspace run", "workspace-info" => "bin/workspace info" }.each do |name, command|
+      { "run" => "bin/workspace run", "info" => "bin/workspace info" }.each do |name, command|
         next if scripts.values.any? { |script| script["command"] == command }
-        name = "workspace-#{name}" if scripts.key?(name)
-        if scripts.key?(name)
-          notices << "paseo.json already has a #{name} script; add one that runs #{command} by hand."
+        free = [name, "workspace-#{name}"].find { |candidate| !scripts.key?(candidate) }
+        if free
+          scripts[free] = { "command" => command }
         else
-          scripts[name] = { "command" => command }
+          notices << "paseo.json already has #{name} and workspace-#{name} scripts; add one that runs #{command} by hand."
         end
       end
 
       output = JSON.pretty_generate(project) + "\n"
     rescue StandardError
       output = nil
-      notices = []
     end
     if mode == "notices"
       notices.each { |notice| puts notice }
@@ -843,13 +824,9 @@ _paseo_project_json() {
   ' "$@" 2>/dev/null
 }
 
-_paseo_notices=""
-_path_has_symlink_component paseo.json || _paseo_notices=$(_paseo_project_json paseo.json notices || true)
-_paseo_status=0
-_ensure_json_provider_config paseo.json _paseo_project_json "Paseo worktree scripts" || _paseo_status=$?
-if [ "$_paseo_status" -eq 0 ]; then
-  printf '%s\n' "$_paseo_notices" | while IFS= read -r _paseo_notice; do
-    [ -z "$_paseo_notice" ] || warn "$_paseo_notice"
+if _ensure_json_provider_config paseo.json _paseo_project_json "Paseo worktree scripts"; then
+  _paseo_project_json paseo.json notices | while IFS= read -r _paseo_notice; do
+    warn "$_paseo_notice"
   done
   detail "Commit paseo.json: Paseo reads it from the base branch of each new worktree"
 fi

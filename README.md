@@ -259,32 +259,28 @@ and `workspace prune` does it on demand.
 
 ## Paseo worktrees
 
-Paseo reads `paseo.json` from the repository root of the base branch a new
-worktree is created from, so commit it before creating worktrees. `workspace
-init` creates it, or merges into an existing one, with:
+Paseo reads `paseo.json` from the base branch a new worktree is created from,
+so commit it before creating worktrees. `workspace init` creates it, or merges
+into an existing one, with:
 
 - `worktree.setup` running `bin/workspace bootstrap` once Paseo creates a
   worktree.
-- `worktree.teardown` running `bin/workspace archive` when the worktree's last
-  workspace is archived, before Paseo removes the directory, with
-  `teardownTimeoutMs` raised to 15 minutes. Paseo's one-minute default is
-  shorter than archive's wait for another lifecycle command to finish. If
-  teardown fails or times out, Paseo still archives the workspace but leaves
-  the worktree on disk.
-- **run** and **workspace-info** scripts that use `bin/workspace`. Run is a
-  plain script rather than a Paseo service: Workspace assigns its own block of
-  ten ports, which Paseo's single `PASEO_PORT` cannot describe, so Paseo's
-  service proxy is not used. `bin/workspace info` shows the app URL.
+- `worktree.teardown` running `bin/workspace archive` before Paseo removes an
+  archived worktree, with `teardownTimeoutMs` raised to 15 minutes because
+  Paseo's one-minute default is shorter than archive's wait for another
+  lifecycle command to finish.
+- **run** and **info** scripts that use `bin/workspace`. Run is a plain script
+  rather than a Paseo service: Workspace assigns its own block of ten ports,
+  which Paseo's single `PASEO_PORT` cannot describe. `bin/workspace info`
+  shows the app URL.
 
 Paseo worktrees are linked Git worktrees, so they use the [stable Git
-identity](#stable-database-identity) and the shared registry. Existing keys
-are kept, exact legacy `workspace <command>` commands move to the shim, and
-scripts are added only when none already runs that command; a taken name gets
-a `workspace-` prefix. A setup or teardown the project already has is kept and
-reported instead of replaced: add the Workspace command to it, since both
-accept an array of commands that run in order. An unparseable or linked
-`paseo.json` is left unchanged. Merging needs Ruby; without it `workspace init`
-skips `paseo.json` with a warning.
+identity](#stable-database-identity). Existing keys are kept, and a script is
+added only when none already runs that command; a taken name gets a
+`workspace-` prefix. A setup or teardown the project already has is kept and
+reported instead of replaced: add the Workspace command to it. An unparseable
+or linked `paseo.json` is left unchanged. Merging needs Ruby; without it
+`workspace init` skips `paseo.json` with a warning.
 
 A Claude Code agent in a Paseo worktree also runs the SessionStart hook. Both
 bootstraps take the shared registry lock, so whichever runs second waits, and
