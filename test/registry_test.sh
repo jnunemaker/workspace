@@ -382,6 +382,9 @@ assert_true "dead owner's lock is recovered once the reaper is free" acquire_wit
 assert_equal "recovered lock names its new owner" "$$" "$(readlink "$registry_lock")"
 assert_false "recovery leaves no reaper behind" [ -e "$registry_lock.reaper" ]
 release_workspace_registry_lock
+# Leave no lock or reaper for later tests, even when these assertions fail.
+rm -f "$registry_lock" "$registry_lock.reaper" 2>/dev/null
+rmdir "$registry_lock.reaper" 2>/dev/null || true
 
 sleep 30 &
 other_lock_owner=$!
