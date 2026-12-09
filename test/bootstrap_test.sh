@@ -771,9 +771,15 @@ until [ -s "$race_log" ] || [ "$race_attempts" -ge 200 ]; do
   sleep 0.05
   race_attempts=$((race_attempts + 1))
 done
-WORKSPACE_TEST_LOG="$race_log" sh "$WORKSPACE_HOME/lib/bootstrap.sh" --once >/dev/null 2>&1 &
+race_once_output="$TEST_TMP/once-race.out"
+WORKSPACE_TEST_LOG="$race_log" sh "$WORKSPACE_HOME/lib/bootstrap.sh" --once >"$race_once_output" 2>&1 &
 race_once_pid=$!
-sleep 0.5
+race_attempts=0
+until grep -q 'Waiting for workspace lock' "$race_once_output" 2>/dev/null || [ "$race_attempts" -ge 200 ]; do
+  sleep 0.05
+  race_attempts=$((race_attempts + 1))
+done
+assert_true "bootstrap --once waits for the running bootstrap's lock" grep -q 'Waiting for workspace lock' "$race_once_output"
 touch "$race_gate"
 wait "$race_full_pid"
 wait "$race_once_pid"
