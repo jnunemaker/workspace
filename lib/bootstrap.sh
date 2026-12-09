@@ -82,6 +82,11 @@ if [ "$WORKSPACE_PROVIDER" = "git" ]; then
     exit 1
   }
   release_workspace_registry_lock_on_exit
+  # A manager's own bootstrap (Paseo setup) may have held the lock while this
+  # agent hook waited, and finished setting the worktree up.
+  if [ "$_bootstrap_once" = true ] && [ -e .workspace ] && workspace_is_registered 2>/dev/null; then
+    exit 0
+  fi
 fi
 
 header "Setting up workspace"

@@ -600,7 +600,8 @@ app_dir=$(create_fake_app "init-paseo-other-lifecycle")
 cd "$app_dir"
 printf '%s\n' '{"worktree":{"setup":["npm install"],"teardown":"bin/cleanup\nbin/workspace archive\n"}}' > paseo.json
 paseo_other_output=$(sh "$WORKSPACE_HOME/lib/init.sh" 2>&1)
-assert_true "paseo.json keeps the project's setup and teardown" ruby -rjson -e 'worktree = JSON.parse(File.read("paseo.json")).fetch("worktree"); exit(worktree == { "setup" => ["npm install"], "teardown" => "bin/cleanup\nbin/workspace archive\n" })'
+assert_true "paseo.json keeps the project's setup and teardown" ruby -rjson -e 'worktree = JSON.parse(File.read("paseo.json")).fetch("worktree"); exit(worktree.slice("setup", "teardown") == { "setup" => ["npm install"], "teardown" => "bin/cleanup\nbin/workspace archive\n" })'
+assert_true "paseo.json gives an existing archive teardown the long timeout" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("worktree", "teardownTimeoutMs") == 900_000)'
 assert_true "init warns about Paseo's own setup" sh -c 'case "$1" in *"own worktree setup; add bin/workspace bootstrap"*) exit 0;; *) exit 1;; esac' sh "$paseo_other_output"
 assert_false "init gives no advice for a multiline teardown that archives" sh -c 'case "$1" in *"own worktree teardown"*) exit 0;; *) exit 1;; esac' sh "$paseo_other_output"
 

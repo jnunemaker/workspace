@@ -746,6 +746,42 @@ once_output=$(WORKSPACE_TEST_LOG="$once_log" sh "$WORKSPACE_HOME/lib/bootstrap.s
 assert_equal "bootstrap --once is silent once bootstrapped" "" "$once_output"
 assert_equal "bootstrap --once does not rerun setup" "1" "$(grep -c '^setup$' "$once_log")"
 
+# A manager's full bootstrap (Paseo setup) can still be running when an agent
+# hook's --once starts. --once waits for the lifecycle lock, then finds the
+# worktree set up instead of running setup a second time.
+race_worktree="$TEST_TMP/once-race-worktree"
+race_log="$TEST_TMP/once-race.log"
+race_gate="$TEST_TMP/once-race.gate"
+git -C "$once_root" worktree add -q --detach "$race_worktree"
+cd "$race_worktree"
+cat > bin/setup <<'SCRIPT'
+#!/bin/sh
+printf 'setup\n' >> "$WORKSPACE_TEST_LOG"
+[ -n "${WORKSPACE_TEST_GATE:-}" ] || exit 0
+attempts=0
+until [ -e "$WORKSPACE_TEST_GATE" ] || [ "$attempts" -ge 200 ]; do
+  sleep 0.05
+  attempts=$((attempts + 1))
+done
+SCRIPT
+WORKSPACE_TEST_LOG="$race_log" WORKSPACE_TEST_GATE="$race_gate" sh "$WORKSPACE_HOME/lib/bootstrap.sh" >/dev/null 2>&1 &
+race_full_pid=$!
+race_attempts=0
+until [ -s "$race_log" ] || [ "$race_attempts" -ge 200 ]; do
+  sleep 0.05
+  race_attempts=$((race_attempts + 1))
+done
+WORKSPACE_TEST_LOG="$race_log" sh "$WORKSPACE_HOME/lib/bootstrap.sh" --once >/dev/null 2>&1 &
+race_once_pid=$!
+sleep 0.5
+touch "$race_gate"
+wait "$race_full_pid"
+wait "$race_once_pid"
+race_once_status=$?
+assert_equal "bootstrap --once waiting on a running bootstrap succeeds" "0" "$race_once_status"
+assert_equal "bootstrap --once does not rerun setup a running bootstrap finished" "1" "$(grep -c '^setup$' "$race_log")"
+cd "$once_worktree"
+
 rm -f .workspace
 CONDUCTOR_ROOT_PATH="$once_root" CONDUCTOR_WORKSPACE_NAME="once-managed" \
   WORKSPACE_TEST_LOG="$once_log" sh "$WORKSPACE_HOME/lib/bootstrap.sh" --once >/dev/null 2>&1

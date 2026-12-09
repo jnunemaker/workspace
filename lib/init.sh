@@ -796,9 +796,10 @@ _paseo_project_json() {
           worktree[key] = command
         elsif !commands.include?(command)
           notices << "paseo.json already has its own worktree #{key}; add #{command} to it so Paseo worktrees are #{done}."
+          next
         end
+        worktree["teardownTimeoutMs"] ||= 900_000 if key == "teardown"
       end
-      worktree["teardownTimeoutMs"] ||= 900_000 if worktree["teardown"] == "bin/workspace archive"
 
       { "run" => "bin/workspace run", "info" => "bin/workspace info" }.each do |name, command|
         next if scripts.values.any? { |script| script["command"] == command }
