@@ -764,6 +764,74 @@ if [ "$_t3_status" -eq 0 ]; then
   detail "In T3 Code, import Bootstrap workspace once: Actions → From t3.json"
 fi
 
+# ── Create Paseo project config ─────────────────────────────────
+#
+# Teardown gets a longer limit than Paseo's one-minute default because archive
+# may wait up to ten minutes for another lifecycle command to release the
+# shared registry lock. Run is a plain script, not a Paseo service: Workspace
+# allocates its own block of ten ports, which Paseo's single PASEO_PORT cannot
+# describe. A setup or teardown the project already runs is reported instead
+# of replaced.
+
+# Print paseo.json with the Workspace entries merged in, reading the existing
+# file when present. Fails, printing nothing, when the file is not a JSON
+# object whose worktree and scripts are objects. With "notices" as the second
+# argument, it instead prints the notices for the user, one per line.
+_paseo_project_json() {
+  RUBYOPT= ruby -rjson -e '
+    path, mode = ARGV
+    notices = []
+    begin
+      project = File.exist?(path) ? JSON.parse(File.read(path)) : {}
+      raise "paseo.json must be an object" unless Hash === project
+      worktree = project["worktree"] ||= {}
+      raise "worktree must be an object" unless Hash === worktree
+      scripts = project["scripts"] ||= {}
+      raise "scripts must be an object of objects" unless Hash === scripts && scripts.values.all? { |script| Hash === script }
+
+      { "setup" => ["bin/workspace bootstrap", "set up"], "teardown" => ["bin/workspace archive", "torn down"] }.each do |key, (command, done)|
+        value = worktree[key]
+        commands = Array === value ? value : value.to_s.lines.map(&:strip)
+        if commands.none? { |entry| String === entry && !entry.strip.empty? }
+          worktree[key] = command
+        elsif !commands.include?(command)
+          notices << "paseo.json already has its own worktree #{key}; add #{command} to it so Paseo worktrees are #{done}."
+          next
+        end
+        worktree["teardownTimeoutMs"] ||= 900_000 if key == "teardown"
+      end
+
+      { "run" => "bin/workspace run", "info" => "bin/workspace info" }.each do |name, command|
+        next if scripts.values.any? { |script| script["command"] == command }
+        free = [name, "workspace-#{name}"].find { |candidate| !scripts.key?(candidate) }
+        if free
+          scripts[free] = { "command" => command }
+        else
+          notices << "paseo.json already has #{name} and workspace-#{name} scripts; add one that runs #{command} by hand."
+        end
+      end
+
+      output = JSON.pretty_generate(project) + "\n"
+    rescue StandardError
+      output = nil
+    end
+    if mode == "notices"
+      notices.each { |notice| puts notice }
+    elsif output
+      print output
+    else
+      exit 1
+    end
+  ' "$@" 2>/dev/null
+}
+
+if _ensure_json_provider_config paseo.json _paseo_project_json "Paseo worktree scripts"; then
+  _paseo_project_json paseo.json notices | while IFS= read -r _paseo_notice; do
+    warn "$_paseo_notice"
+  done
+  detail "Commit paseo.json: Paseo reads it from the base branch of each new worktree"
+fi
+
 # ── Add .workspace to .gitignore ────────────────────────────────
 
 if [ -f .gitignore ] && grep -qxF '.workspace' .gitignore; then

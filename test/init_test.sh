@@ -63,6 +63,7 @@ YAML
   assert_false "init $help_flag creates no Superconductor config" [ -e .superconductor ]
   assert_false "init $help_flag creates no Superset config" [ -e .superset ]
   assert_false "init $help_flag creates no Codex config" [ -e .codex ]
+  assert_false "init $help_flag creates no Paseo config" [ -e paseo.json ]
   assert_false "init $help_flag creates no workspace marker" [ -e .workspace ]
   assert_true "init $help_flag preserves database.yml" cmp -s "$TEST_TMP/init-help-$help_case.database.yml" config/database.yml
   assert_true "init $help_flag preserves .gitignore" cmp -s "$TEST_TMP/init-help-$help_case.gitignore" .gitignore
@@ -96,6 +97,7 @@ assert_true "migrated Conductor config starts with TOML" grep -q '^"\$schema" = 
 assert_false "Ruby version output stays out of migrated Conductor config" grep -q '^ruby ' .conductor/settings.toml
 assert_true "Claude config remains parseable with RUBYOPT" ruby -rjson -e 'JSON.parse(File.read(".claude/settings.json"))' 2>/dev/null
 assert_true "T3 config remains parseable with RUBYOPT" ruby -rjson -e 'JSON.parse(File.read("t3.json"))' 2>/dev/null
+assert_true "Paseo config remains parseable with RUBYOPT" ruby -rjson -e 'JSON.parse(File.read("paseo.json"))' 2>/dev/null
 
 cd "$TEST_TMP/init-conductor"
 
@@ -140,9 +142,15 @@ assert_true "t3.json created" [ -f t3.json ]
 assert_true "t3.json declares its schema" ruby -rjson -e 'exit(JSON.parse(File.read("t3.json"))["$schema"] == "https://t3.codes/schema/t3.json")'
 assert_true "t3.json bootstraps new worktrees before the agent starts" ruby -rjson -e 'exit(JSON.parse(File.read("t3.json")).fetch("scripts").any? { |script| script["command"] == "bin/workspace bootstrap" && script["runOnWorktreeCreate"] == true && script["async"] == false })'
 assert_true "t3.json has shim run, info, and archive scripts" ruby -rjson -e 'commands = JSON.parse(File.read("t3.json")).fetch("scripts").map { |script| script["command"] }; exit(["bin/workspace run", "bin/workspace info", "bin/workspace archive"].all? { |command| commands.include?(command) })'
+# ── Paseo project config ──────────────────────────────────────────
+
+assert_true "paseo.json bootstraps, archives with a long timeout, and adds plain scripts" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")) == { "worktree" => { "setup" => "bin/workspace bootstrap", "teardown" => "bin/workspace archive", "teardownTimeoutMs" => 900_000 }, "scripts" => { "run" => { "command" => "bin/workspace run" }, "info" => { "command" => "bin/workspace info" } } })'
+
 t3_project_before=$(cat t3.json)
+paseo_project_before=$(cat paseo.json)
 run_init
 assert_equal "t3.json unchanged on re-init" "$t3_project_before" "$(cat t3.json)"
+assert_equal "paseo.json unchanged on re-init" "$paseo_project_before" "$(cat paseo.json)"
 
 cleanup_command=$(codex_cleanup_command .codex/environments/environment.toml)
 assert_true "native cleanup quotes the resolved worktree path" sh -c 'case "$1" in *"cd \"\$workspace_cleanup_path\""*) exit 0;; *) exit 1;; esac' sh "$cleanup_command"
@@ -571,6 +579,51 @@ assert_true "init reports the linked t3.json" sh -c 'case "$1" in *"t3.json is l
 assert_false "init gives no setup advice for a linked t3.json" sh -c 'case "$1" in *"already runs"*) exit 0;; *) exit 1;; esac' sh "$t3_linked_output"
 assert_false "init gives no import hint for a linked t3.json" sh -c 'case "$1" in *"import Bootstrap workspace"*) exit 0;; *) exit 1;; esac' sh "$t3_linked_output"
 
+# Existing Paseo project files are merged rather than replaced.
+app_dir=$(create_fake_app "init-merge-paseo-project")
+cd "$app_dir"
+cat > paseo.json <<'EOF'
+{"metadataGeneration":{"title":{"instructions":"Short"}},"worktree":{"setup":["bin/workspace bootstrap","npm run build"],"terminals":[{"name":"Shell"}]},"scripts":{"run":{"command":"npm start","type":"service"},"test":{"command":"bin/rails test"}}}
+EOF
+paseo_merge_output=$(sh "$WORKSPACE_HOME/lib/init.sh" 2>&1)
+assert_true "paseo.json keeps existing keys" ruby -rjson -e 'project = JSON.parse(File.read("paseo.json")); exit(project.dig("metadataGeneration", "title", "instructions") == "Short" && project.dig("worktree", "terminals") == [{ "name" => "Shell" }])'
+assert_true "paseo.json keeps a setup that already bootstraps" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("worktree", "setup") == ["bin/workspace bootstrap", "npm run build"])'
+assert_true "paseo.json gains teardown" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("worktree", "teardown") == "bin/workspace archive")'
+assert_true "paseo.json keeps the project's run script" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("scripts", "run") == { "command" => "npm start", "type" => "service" })'
+assert_true "paseo.json adds Workspace run under another name" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("scripts", "workspace-run", "command") == "bin/workspace run")'
+assert_false "init gives no advice when Paseo setup already bootstraps" sh -c 'case "$1" in *"own worktree"*) exit 0;; *) exit 1;; esac' sh "$paseo_merge_output"
+assert_true "init reminds to commit paseo.json" sh -c 'case "$1" in *"Commit paseo.json"*) exit 0;; *) exit 1;; esac' sh "$paseo_merge_output"
+
+# Paseo's own setup stays and init says what to add. A line of a multiline
+# teardown that already archives counts.
+app_dir=$(create_fake_app "init-paseo-other-lifecycle")
+cd "$app_dir"
+printf '%s\n' '{"worktree":{"setup":["npm install"],"teardown":"bin/cleanup\nbin/workspace archive\n"}}' > paseo.json
+paseo_other_output=$(sh "$WORKSPACE_HOME/lib/init.sh" 2>&1)
+assert_true "paseo.json keeps the project's setup and teardown" ruby -rjson -e 'worktree = JSON.parse(File.read("paseo.json")).fetch("worktree"); exit(worktree.slice("setup", "teardown") == { "setup" => ["npm install"], "teardown" => "bin/cleanup\nbin/workspace archive\n" })'
+assert_true "paseo.json gives an existing archive teardown the long timeout" ruby -rjson -e 'exit(JSON.parse(File.read("paseo.json")).dig("worktree", "teardownTimeoutMs") == 900_000)'
+assert_true "init warns about Paseo's own setup" sh -c 'case "$1" in *"own worktree setup; add bin/workspace bootstrap"*) exit 0;; *) exit 1;; esac' sh "$paseo_other_output"
+assert_false "init gives no advice for a multiline teardown that archives" sh -c 'case "$1" in *"own worktree teardown"*) exit 0;; *) exit 1;; esac' sh "$paseo_other_output"
+
+app_dir=$(create_fake_app "init-invalid-paseo-project")
+cd "$app_dir"
+printf '{"scripts":[]}\n' > paseo.json
+invalid_paseo_output=$(sh "$WORKSPACE_HOME/lib/init.sh" 2>&1)
+assert_equal "init tolerates a paseo.json with array scripts" "0" "$?"
+assert_equal "paseo.json with array scripts left unchanged" '{"scripts":[]}' "$(cat paseo.json)"
+assert_true "init reports the paseo.json it could not update" sh -c 'case "$1" in *"Couldn'"'"'t update paseo.json"*) exit 0;; *) exit 1;; esac' sh "$invalid_paseo_output"
+assert_false "init gives no commit reminder for an unchanged paseo.json" sh -c 'case "$1" in *"Commit paseo.json"*) exit 0;; *) exit 1;; esac' sh "$invalid_paseo_output"
+
+app_dir=$(create_fake_app "init-linked-paseo-project")
+cd "$app_dir"
+paseo_linked_project='{"worktree":{"setup":"bin/setup"}}'
+printf '%s\n' "$paseo_linked_project" > "$TEST_TMP/linked-paseo.json"
+ln -s "$TEST_TMP/linked-paseo.json" paseo.json
+paseo_linked_output=$(sh "$WORKSPACE_HOME/lib/init.sh" 2>&1)
+assert_equal "linked paseo.json left unchanged" "$paseo_linked_project" "$(cat "$TEST_TMP/linked-paseo.json")"
+assert_true "init reports the linked paseo.json" sh -c 'case "$1" in *"paseo.json is linked"*) exit 0;; *) exit 1;; esac' sh "$paseo_linked_output"
+assert_false "init gives no setup advice for a linked paseo.json" sh -c 'case "$1" in *"own worktree setup"*) exit 0;; *) exit 1;; esac' sh "$paseo_linked_output"
+
 # Claude Code hooks need Ruby to merge JSON; without it init still succeeds.
 app_dir=$(create_fake_app "init-without-ruby")
 cd "$app_dir"
@@ -586,6 +639,7 @@ done
 assert_true "init succeeds without ruby" env PATH="$no_ruby_bin" sh "$WORKSPACE_HOME/lib/init.sh" >/dev/null 2>&1
 assert_false "init without ruby skips claude settings" [ -e .claude/settings.json ]
 assert_false "init without ruby skips t3.json" [ -e t3.json ]
+assert_false "init without ruby skips paseo.json" [ -e paseo.json ]
 assert_true "init without ruby still creates the shim" [ -x bin/workspace ]
 printf '%s\n' '{"scripts":[]}' > t3.json
 no_ruby_t3_output=$(env PATH="$no_ruby_bin" sh "$WORKSPACE_HOME/lib/init.sh" 2>&1)
