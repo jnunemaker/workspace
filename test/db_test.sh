@@ -141,6 +141,33 @@ parsed_database=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0)), 
 assert_equal "dynamic ERB database base remains executable" "custom_development_dynamic-marker" "$parsed_database"
 assert_false "dynamic ERB database base is not quoted as source text" grep -q 'ENV.fetch' "$dynamic_rendered_path"
 
+# A database name that is a single ERB expression gets the suffix too, so a
+# workspace never prepares or migrates the original checkout's databases.
+app_dir=$(create_fake_app "erb-database-name")
+cd "$app_dir"
+cat > config/database.yml <<'YAML'
+development:
+  database: <%= "#{ENV["DATABASE_NAME"]}" != "" ? ENV["DATABASE_NAME"] : "erb_development" %>
+test:
+  database: "<%= ENV.fetch("TEST_DATABASE_NAME") { "erb_test" } %>" # local override
+YAML
+
+patch_database_yml 2>/dev/null
+erb_patched=$(cat config/database.yml)
+patch_database_yml 2>/dev/null
+assert_equal "second patch leaves an ERB database name unchanged" "$erb_patched" "$(cat config/database.yml)"
+assert_true "a comment after an ERB database name is kept" grep -q '%> # local override$' config/database.yml
+printf '%s' "erb-marker" > .workspace
+erb_rendered_path="$TEST_TMP/erb-rendered-database.yml"
+render_database_yml > "$erb_rendered_path"
+parsed_development=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0))).fetch("development").fetch("database")' "$erb_rendered_path")
+parsed_test=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0))).fetch("test").fetch("database")' "$erb_rendered_path")
+assert_equal "ERB development database name gets the workspace suffix" "erb_development_erb-marker" "$parsed_development"
+assert_equal "ERB test database name gets the workspace suffix" "erb_test_erb-marker" "$parsed_test"
+DATABASE_NAME="custom_development" render_database_yml > "$erb_rendered_path"
+parsed_development=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0))).fetch("development").fetch("database")' "$erb_rendered_path")
+assert_equal "ERB database expression still runs before the suffix" "custom_development_erb-marker" "$parsed_development"
+
 # ── patch_database_yml: injects before legacy env vars ──────────
 
 app_dir=$(create_fake_app "has-legacy-vars")
