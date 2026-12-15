@@ -147,9 +147,9 @@ app_dir=$(create_fake_app "erb-database-name")
 cd "$app_dir"
 cat > config/database.yml <<'YAML'
 development:
-  database: <%= ENV.fetch("DATABASE_NAME", "erb_development") %>
+  database: <%= "#{ENV["DATABASE_NAME"]}" != "" ? ENV["DATABASE_NAME"] : "erb_development" %>
 test:
-  database: "<%= ENV.fetch("TEST_DATABASE_NAME") { "erb_test" } %>"
+  database: "<%= ENV.fetch("TEST_DATABASE_NAME") { "erb_test" } %>" # local override
 YAML
 
 patch_database_yml 2>/dev/null
