@@ -156,6 +156,7 @@ patch_database_yml 2>/dev/null
 erb_patched=$(cat config/database.yml)
 patch_database_yml 2>/dev/null
 assert_equal "second patch leaves an ERB database name unchanged" "$erb_patched" "$(cat config/database.yml)"
+assert_true "a comment after an ERB database name is kept" grep -q '%> # local override$' config/database.yml
 printf '%s' "erb-marker" > .workspace
 erb_rendered_path="$TEST_TMP/erb-rendered-database.yml"
 render_database_yml > "$erb_rendered_path"

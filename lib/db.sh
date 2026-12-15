@@ -82,9 +82,9 @@ install_workspace_suffix_helper() {
         # the suffix after its whole result.
         if (env == "development" || env == "test") &&
           (match = line.match(/\A(\s+database:\s*)(.+?)\s*$/)) &&
-          (!line.include?("<%") || (erb = match[2][/\A(["'\'']?)(<%=(?:(?!%>).)*%>)\1(?:\s+#.*)?\z/, 2]))
-          base = erb ? "(#{workspace_database_argument(erb)})" : workspace_database_base(match[2]).dump
-          "#{match[1]}#{workspace_database_expression(base)}\n"
+          (!line.include?("<%") || (erb = match[2].match(/\A(["'\'']?)(<%=(?:(?!%>).)*%>)\1(\s+#.*)?\z/)))
+          base = erb ? "(#{workspace_database_argument(erb[2])})" : workspace_database_base(match[2]).dump
+          "#{match[1]}#{workspace_database_expression(base)}#{erb && erb[3]}\n"
         else
           line
         end
