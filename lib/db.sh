@@ -78,11 +78,12 @@ install_workspace_suffix_helper() {
           env = nil
         end
 
-        # A name that is one ERB expression keeps it and gets the suffix after.
+        # A name that is one ERB expression, quoted or not, keeps it and gets
+        # the suffix after.
         if (env == "development" || env == "test") &&
           (match = line.match(/\A(\s+database:\s*)(.+?)\s*$/)) &&
-          (!line.include?("<%") || match[2].match?(/\A<%=(?:(?!%>).)*%>\z/))
-          "#{match[1]}#{workspace_database_expression(workspace_database_argument(match[2]))}\n"
+          (!line.include?("<%") || (erb = match[2][/\A(["'\'']?)(<%=(?:(?!%>).)*%>)\1\z/, 2]))
+          "#{match[1]}#{workspace_database_expression(workspace_database_argument(erb || match[2]))}\n"
         else
           line
         end
