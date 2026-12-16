@@ -7,7 +7,7 @@
 #   3. Reserve a Git port block and export the DB suffix
 #   4. Source bin/workspace-environment-hook if it exists
 #   5. Detect app services, resolve authoritative ports, and export them
-#   6. Check that foreman and Procfile.dev are present
+#   6. Check that foreman and the Procfile it will read are present
 #   7. Sweep ports (kill stale processes)
 #   8. Source bin/workspace-run-hook if it exists
 #   9. Display the configured application URL or the generic fallback
@@ -122,9 +122,27 @@ if [ -z "$FOREMAN_CMD" ]; then
   err "foreman is not installed. Fix: gem install foreman"
   exit 1
 fi
-# Arguments reach foreman after our -f, so they may name another Procfile.
-if [ ! -f Procfile.dev ] && [ "$#" -eq 0 ]; then
-  err "Procfile.dev not found. workspace run starts the app with foreman from that file."
+# Foreman reads the last -f FILE, -f=FILE, --procfile FILE or --procfile=FILE
+# it gets, and run's arguments follow its own -f Procfile.dev.
+foreman_procfile() {
+  _procfile=Procfile.dev
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --) break ;;
+      -f|--procfile)
+        if [ "$#" -gt 1 ]; then
+          _procfile=$2
+          shift
+        fi
+        ;;
+      -f=*|--procfile=*) _procfile=${1#*=} ;;
+    esac
+    shift
+  done
+}
+foreman_procfile "$@"
+if [ ! -f "$_procfile" ]; then
+  err "$_procfile not found. workspace run starts the app with foreman from that file."
   exit 1
 fi
 
