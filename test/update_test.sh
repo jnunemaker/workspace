@@ -10,12 +10,11 @@ git_state="$TEST_TMP/git-version"
 install_marker="$TEST_TMP/install-runs"
 pull_marker="$TEST_TMP/pull-runs"
 curl_marker="$TEST_TMP/curl-runs"
-git_log="$TEST_TMP/git-calls"
 mkdir -p "$fake_workspace/.git" "$fake_workspace/lib" "$fake_bin"
 
 cat > "$fake_bin/git" <<'SCRIPT'
 #!/bin/sh
-printf '%s\n' "$*" >> "${FAKE_GIT_LOG:-/dev/null}"
+args="$*"
 shift 2
 while [ "$1" = "-c" ]; do shift 2; done
 
@@ -24,7 +23,7 @@ case "$1" in
     cat "$FAKE_GIT_STATE"
     ;;
   pull)
-    printf 'pulled\n' >> "$FAKE_GIT_PULL_MARKER"
+    printf '%s\n' "$args" >> "$FAKE_GIT_PULL_MARKER"
     if [ -n "${FAKE_GIT_UPDATE_VERSION:-}" ]; then
       printf '%s\n' "$FAKE_GIT_UPDATE_VERSION" > "$FAKE_GIT_STATE"
     fi
@@ -163,11 +162,11 @@ done
 
 rm -f "$install_marker" "$pull_marker" "$curl_marker"
 printf '%s\n' "$old_version" > "$git_state"
-output=$(PATH="$fake_bin:/usr/bin:/bin" WORKSPACE_HOME="$fake_workspace" FAKE_GIT_LOG="$git_log" FAKE_GIT_STATE="$git_state" FAKE_GIT_PULL_MARKER="$pull_marker" UPDATE_INSTALL_MARKER="$install_marker" "$WORKSPACE_HOME/bin/workspace" update)
+output=$(PATH="$fake_bin:/usr/bin:/bin" WORKSPACE_HOME="$fake_workspace" FAKE_GIT_STATE="$git_state" FAKE_GIT_PULL_MARKER="$pull_marker" UPDATE_INSTALL_MARKER="$install_marker" "$WORKSPACE_HOME/bin/workspace" update)
 expected="Checking for workspace CLI updates...
 workspace already up to date at $old_version"
 assert_equal "unchanged update reports already up to date" "$expected" "$output"
-assert_true "update's git pull gives up on a stalled transfer" grep -q -- '-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 pull origin main' "$git_log"
+assert_true "update's git pull gives up on a stalled transfer" grep -q -- '-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 pull origin main' "$pull_marker"
 
 output=$(PATH="$fake_bin:/usr/bin:/bin" WORKSPACE_HOME="$fake_workspace" FAKE_GIT_STATE="$git_state" FAKE_GIT_UPDATE_VERSION="$new_version" FAKE_GIT_PULL_MARKER="$pull_marker" UPDATE_INSTALL_MARKER="$install_marker" "$WORKSPACE_HOME/bin/workspace" update)
 expected="Checking for workspace CLI updates...
@@ -188,8 +187,7 @@ for curl_mode in fail partial; do
   curl_status=$?
 
   assert_true "standalone update downloads the installer ($curl_mode)" [ -e "$curl_marker" ]
-  assert_true "standalone update bounds the connect time ($curl_mode)" grep -q -- '--connect-timeout 10 ' "$curl_marker"
-  assert_true "standalone update bounds the whole download ($curl_mode)" grep -q -- '--max-time 120 ' "$curl_marker"
+  assert_true "standalone update bounds the download time ($curl_mode)" grep -q -- '--connect-timeout 10 --max-time 120 ' "$curl_marker"
   assert_false "standalone update fails when the download fails ($curl_mode)" [ "$curl_status" -eq 0 ]
   assert_true "standalone update explains a failed download ($curl_mode)" grep -q "could not download the installer" "$curl_error"
   assert_false "standalone update runs nothing from a failed download ($curl_mode)" grep -q "partial-installer-ran" "$curl_output"
