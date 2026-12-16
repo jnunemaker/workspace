@@ -80,13 +80,14 @@ install_workspace_suffix_helper() {
         end
 
         # A name that is one ERB expression, quoted or not, keeps it and gets
-        # the suffix after its whole result. A YAML anchor or alias cannot be
-        # rewritten one line at a time, and an in-memory SQLite database is
-        # already isolated.
+        # the suffix after its whole result. Repairing an already-patched file
+        # leaves YAML anchors and aliases (which cannot be rewritten one line
+        # at a time) and in-memory names as they were, so bootstrap keeps
+        # working on files that never went through this pass before.
         if (env == "development" || env == "test") &&
           line !~ /workspace_(db_)?suffix/i &&
           (match = line.match(/\A(\s+database:\s*)(.+?)\s*$/)) &&
-          match[2] !~ /\A[&*]|\A(["'\'']?):memory:\1\z/ &&
+          (ENV["WORKSPACE_DATABASE_PATCH_MODE"] == "plain_names" || match[2] !~ /\A[&*]|\A(["'\'']?):memory:\1\z/) &&
           (!line.include?("<%") || (erb = match[2].match(/\A(["'\'']?)(<%=(?:(?!%>).)*%>)\1(\s+#.*)?\z/)))
           base = erb ? "(#{workspace_database_argument(erb[2])})" : workspace_database_base(match[2]).dump
           "#{match[1]}#{workspace_database_expression(base)}#{erb && erb[3]}\n"
