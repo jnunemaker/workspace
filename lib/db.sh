@@ -53,7 +53,8 @@ install_workspace_suffix_helper() {
     end
 
     path = "config/database.yml"
-    content = File.read(path)
+    original = File.read(path)
+    content = original.dup
     helper = <<~ERB
       <%
         require "json"
@@ -93,7 +94,7 @@ install_workspace_suffix_helper() {
     end
 
     if ENV["WORKSPACE_DATABASE_PATCH_MODE"] == "missing_suffixes"
-      atomic_replace(path, content) unless content == File.read(path)
+      atomic_replace(path, content) unless content == original
       exit
     end
 
@@ -126,7 +127,7 @@ install_workspace_suffix_helper() {
 }
 
 patch_database_yml() {
-  local db_yml="config/database.yml"
+  local db_yml="config/database.yml" _database_yml_checksum
 
   if [ ! -f "$db_yml" ]; then
     warn "config/database.yml not found — skipping database patch"
