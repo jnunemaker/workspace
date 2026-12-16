@@ -133,11 +133,11 @@ EOF
     echo "Checking for workspace CLI updates..."
     # -e, not -d: .git is a file in a linked worktree or submodule.
     if [ -e "$WORKSPACE_HOME/.git" ]; then
-      git -C "$WORKSPACE_HOME" pull origin main --quiet
+      git -C "$WORKSPACE_HOME" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 pull origin main --quiet
     else
       # Re-install from scratch. Download the whole installer first so a failed
       # or partial download stops here instead of piping it into bash.
-      _installer=$(curl -fsSL https://raw.githubusercontent.com/jnunemaker/workspace/main/install.sh) || {
+      _installer=$(curl -fsSL --connect-timeout 10 --max-time 120 https://raw.githubusercontent.com/jnunemaker/workspace/main/install.sh) || {
         echo "workspace update: could not download the installer" >&2
         exit 1
       }

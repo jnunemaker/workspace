@@ -14,6 +14,7 @@ mkdir -p "$fake_bin"
 cat > "$fake_bin/git" <<'SCRIPT'
 #!/bin/sh
 printf '%s\n' "$*" >> "$FAKE_GIT_LOG"
+while [ "$1" = "-c" ]; do shift 2; done
 if [ "$1" = "clone" ]; then
   for dest; do :; done
   mkdir -p "$dest/bin" "$dest/lib"
@@ -43,7 +44,8 @@ run_piped() {
 # A full download installs: clones, updates the profile, links the skill.
 home="$TEST_TMP/home-full"
 run_piped bash "$home" < "$installer"
-assert_true "full install clones the repo" grep -q '^clone ' "$git_log"
+assert_true "full install clones the repo" grep -q 'clone --quiet https://github.com/jnunemaker/workspace.git' "$git_log"
+assert_true "full install's clone gives up on a stalled transfer" grep -q -- '^-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 clone ' "$git_log"
 assert_true "full install runs the skill installer" grep -qx 'skill' "$git_log"
 assert_true "full install adds bin to PATH in .zshrc" grep -qF "$home/.workspace/bin" "$home/.zshrc"
 
@@ -75,7 +77,8 @@ printf '#!/bin/sh\n' > "$home/.workspace/bin/workspace"
 printf 'uncommitted\n' > "$home/.workspace/notes.txt"
 run_installer bash "$home" < "$installer"
 assert_true "worktree install pulls with git" grep -q ' pull origin main' "$git_log"
-assert_false "worktree install does not clone" grep -q '^clone ' "$git_log"
+assert_true "worktree install's pull gives up on a stalled transfer" grep -q -- '-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 pull origin main' "$git_log"
+assert_false "worktree install does not clone" grep -q 'clone ' "$git_log"
 assert_true "worktree install keeps the checkout's files" [ -f "$home/.workspace/notes.txt" ]
 
 report "install.sh"
