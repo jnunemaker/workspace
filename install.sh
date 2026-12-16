@@ -20,13 +20,13 @@ main() {
   # -e, not -d: .git is a file in a linked worktree or submodule.
   if [ -e "$WORKSPACE_HOME/.git" ]; then
     echo "  Updating existing installation..."
-    git -C "$WORKSPACE_HOME" pull origin main --quiet
+    git -C "$WORKSPACE_HOME" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 pull origin main --quiet
   else
     if [ -d "$WORKSPACE_HOME" ]; then
       rm -rf "$WORKSPACE_HOME"
     fi
     echo "  Cloning workspace..."
-    git clone --quiet "$REPO_URL" "$WORKSPACE_HOME"
+    git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 clone --quiet "$REPO_URL" "$WORKSPACE_HOME"
   fi
 
   # Make the CLI executable
