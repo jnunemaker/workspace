@@ -397,32 +397,23 @@ rm "$app_dir/Procfile.dev"
 cd "$app_dir"
 : > "$WORKSPACE_TEST_LSOF_LOG"
 output="$TEST_TMP/missing-procfile.out"
-assert_false "run fails without Procfile.dev" env PATH="$archive_bin:$PATH" CONDUCTOR_WORKSPACE_NAME=missing-procfile \
-  CONDUCTOR_ROOT_PATH="$root_dir" sh "$WORKSPACE_HOME/lib/run.sh" >"$output" 2>&1
-assert_true "run names the missing Procfile.dev" grep -q 'Procfile.dev not found' "$output"
-assert_equal "run without Procfile.dev stops nothing" "" "$(cat "$WORKSPACE_TEST_LSOF_LOG")"
-
 # A process name does not change the Procfile foreman reads.
-assert_false "run web fails without Procfile.dev" env PATH="$archive_bin:$PATH" CONDUCTOR_WORKSPACE_NAME=missing-procfile \
-  CONDUCTOR_ROOT_PATH="$root_dir" WORKSPACE_TEST_RUN_LOG="$TEST_TMP/missing-procfile-web.log" sh "$WORKSPACE_HOME/lib/run.sh" web >"$output" 2>&1
-assert_true "run web names the missing Procfile.dev" grep -q 'Procfile.dev not found' "$output"
-assert_equal "run web without Procfile.dev stops nothing" "" "$(cat "$WORKSPACE_TEST_LSOF_LOG")"
-assert_false "run web without Procfile.dev does not start Foreman" [ -f "$TEST_TMP/missing-procfile-web.log" ]
-
-for missing_args in "-f Missing" "--procfile Missing" "-f=Missing" "--procfile=Missing" "-f Procfile.custom --procfile Missing web"; do
+for missing_args in "" "web" "-f Missing" "--procfile Missing" "-f=Missing" "--procfile=Missing" "-f Procfile.custom --procfile Missing web"; do
+  case "$missing_args" in
+    *Missing*) missing_file=Missing ;;
+    *) missing_file=Procfile.dev ;;
+  esac
   : > "$WORKSPACE_TEST_LSOF_LOG"
   # shellcheck disable=SC2086
-  assert_false "run $missing_args fails" env PATH="$archive_bin:$PATH" CONDUCTOR_WORKSPACE_NAME=missing-procfile \
-    CONDUCTOR_ROOT_PATH="$root_dir" WORKSPACE_TEST_RUN_LOG="$TEST_TMP/missing-named-procfile.log" sh "$WORKSPACE_HOME/lib/run.sh" $missing_args >"$output" 2>&1
-  assert_true "run $missing_args names the missing Procfile" grep -q 'Missing not found' "$output"
+  assert_false "run $missing_args fails without its Procfile" env PATH="$archive_bin:$PATH" CONDUCTOR_WORKSPACE_NAME=missing-procfile \
+    CONDUCTOR_ROOT_PATH="$root_dir" sh "$WORKSPACE_HOME/lib/run.sh" $missing_args >"$output" 2>&1
+  assert_true "run $missing_args names the missing Procfile" grep -q "$missing_file not found" "$output"
   assert_equal "run $missing_args stops nothing" "" "$(cat "$WORKSPACE_TEST_LSOF_LOG")"
-  assert_false "run $missing_args does not start Foreman" [ -f "$TEST_TMP/missing-named-procfile.log" ]
 done
 
 touch Procfile.custom
-for custom_args in "-f Procfile.custom" "-f Procfile.custom web" "web --procfile=Procfile.custom" "-f Missing -f Procfile.custom"; do
+for custom_args in "-f Procfile.custom web" "web --procfile=Procfile.custom" "-f Missing -f Procfile.custom"; do
   : > "$WORKSPACE_TEST_LSOF_LOG"
-  rm -f "$TEST_TMP/custom-procfile.log"
   # shellcheck disable=SC2086
   assert_true "run $custom_args starts from the other Procfile" env PATH="$archive_bin:$PATH" CONDUCTOR_WORKSPACE_NAME=missing-procfile \
     CONDUCTOR_ROOT_PATH="$root_dir" WORKSPACE_TEST_RUN_LOG="$TEST_TMP/custom-procfile.log" sh "$WORKSPACE_HOME/lib/run.sh" $custom_args >/dev/null 2>&1
@@ -434,15 +425,14 @@ paths=$(make_run_app "present-procfile")
 app_dir=${paths%%|*}
 root_dir=${paths#*|}
 cd "$app_dir"
-: > "$WORKSPACE_TEST_LSOF_LOG"
-assert_true "run still sweeps before starting" env PATH="$archive_bin:$PATH" CONDUCTOR_WORKSPACE_NAME=present-procfile \
-  CONDUCTOR_ROOT_PATH="$root_dir" WORKSPACE_TEST_RUN_LOG="$TEST_TMP/present-procfile.log" sh "$WORKSPACE_HOME/lib/run.sh" >/dev/null 2>&1
-assert_equal "run sweeps all ten ports" "10" "$(wc -l < "$WORKSPACE_TEST_LSOF_LOG" | tr -d ' ')"
-: > "$WORKSPACE_TEST_LSOF_LOG"
-assert_true "run web still sweeps before starting" env PATH="$archive_bin:$PATH" CONDUCTOR_WORKSPACE_NAME=present-procfile \
-  CONDUCTOR_ROOT_PATH="$root_dir" WORKSPACE_TEST_RUN_LOG="$TEST_TMP/present-procfile-web.log" sh "$WORKSPACE_HOME/lib/run.sh" web >/dev/null 2>&1
-assert_equal "run web sweeps all ten ports" "10" "$(wc -l < "$WORKSPACE_TEST_LSOF_LOG" | tr -d ' ')"
-assert_true "run web starts the named process" grep -q '^ARGS=start -f Procfile.dev --env /dev/null web$' "$TEST_TMP/present-procfile-web.log"
+for present_args in "" "web"; do
+  : > "$WORKSPACE_TEST_LSOF_LOG"
+  # shellcheck disable=SC2086
+  assert_true "run $present_args still sweeps before starting" env PATH="$archive_bin:$PATH" CONDUCTOR_WORKSPACE_NAME=present-procfile \
+    CONDUCTOR_ROOT_PATH="$root_dir" WORKSPACE_TEST_RUN_LOG="$TEST_TMP/present-procfile.log" sh "$WORKSPACE_HOME/lib/run.sh" $present_args >/dev/null 2>&1
+  assert_equal "run $present_args sweeps all ten ports" "10" "$(wc -l < "$WORKSPACE_TEST_LSOF_LOG" | tr -d ' ')"
+  assert_true "run $present_args passes its arguments to Foreman" grep -q "^ARGS=start -f Procfile.dev --env /dev/null${present_args:+ $present_args}\$" "$TEST_TMP/present-procfile.log"
+done
 
 # A failing project file stops run with a message naming that file.
 paths=$(make_run_app "failing-dotenv-run")

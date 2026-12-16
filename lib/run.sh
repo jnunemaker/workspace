@@ -122,27 +122,9 @@ if [ -z "$FOREMAN_CMD" ]; then
   err "foreman is not installed. Fix: gem install foreman"
   exit 1
 fi
-# Foreman reads the last -f FILE, -f=FILE, --procfile FILE or --procfile=FILE
-# it gets, and run's arguments follow its own -f Procfile.dev.
-foreman_procfile() {
-  _procfile=Procfile.dev
-  while [ "$#" -gt 0 ]; do
-    case "$1" in
-      --) break ;;
-      -f|--procfile)
-        if [ "$#" -gt 1 ]; then
-          _procfile=$2
-          shift
-        fi
-        ;;
-      -f=*|--procfile=*) _procfile=${1#*=} ;;
-    esac
-    shift
-  done
-}
-foreman_procfile "$@"
-if [ ! -f "$_procfile" ]; then
-  err "$_procfile not found. workspace run starts the app with foreman from that file."
+detect_procfile "$@"
+if [ ! -f "$FOREMAN_PROCFILE" ]; then
+  err "$FOREMAN_PROCFILE not found. workspace run starts the app with foreman from that file."
   exit 1
 fi
 
