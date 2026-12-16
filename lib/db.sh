@@ -69,7 +69,7 @@ install_workspace_suffix_helper() {
       content.gsub!(/<%=\s*ENV\[(["'\'' ])TEST_ENV_NUMBER\1\]\s*\|\|\s*[a-zA-Z_]\w*\s*%>/, "<%= ENV[\"TEST_ENV_NUMBER\"] || workspace_suffix %>")
       content.gsub!(/<%=\s*ENV\[(["'\'' ])DEV_ENV_NUMBER\1\]\s*%>/, "<%= workspace_suffix %><%= ENV[\"DEV_ENV_NUMBER\"] %>")
       content.gsub!(/<%=\s*ENV\[(["'\'' ])TEST_ENV_NUMBER\1\]\s*%>/, "<%= workspace_suffix %><%= ENV[\"TEST_ENV_NUMBER\"] %>")
-    when "plain_names"
+    when "plain_names", "missing_suffixes"
       env = nil
       content = content.lines.map do |line|
         if line =~ /\A(development|test|staging|production):/
@@ -81,6 +81,7 @@ install_workspace_suffix_helper() {
         # A name that is one ERB expression, quoted or not, keeps it and gets
         # the suffix after its whole result.
         if (env == "development" || env == "test") &&
+          line !~ /workspace_(db_)?suffix/i &&
           (match = line.match(/\A(\s+database:\s*)(.+?)\s*$/)) &&
           (!line.include?("<%") || (erb = match[2].match(/\A(["'\'']?)(<%=(?:(?!%>).)*%>)\1(\s+#.*)?\z/)))
           base = erb ? "(#{workspace_database_argument(erb[2])})" : workspace_database_base(match[2]).dump
@@ -89,6 +90,11 @@ install_workspace_suffix_helper() {
           line
         end
       end.join
+    end
+
+    if ENV["WORKSPACE_DATABASE_PATCH_MODE"] == "missing_suffixes"
+      atomic_replace(path, content) unless content == File.read(path)
+      exit
     end
 
     content.gsub!(/<%=\s*ENV\[(["'\'' ])WORKSPACE_DB_SUFFIX\1\]\s*%>/, "<%= workspace_suffix %>")
@@ -128,10 +134,20 @@ patch_database_yml() {
   fi
 
   # Already uses the simple persisted-marker helper and quotes generated YAML.
+  # A development or test database added after that patch, or a name an
+  # older patch skipped, still needs the suffix.
   if grep -q 'workspace_file = Rails.root.join(".workspace")' "$db_yml" 2>/dev/null && \
     grep -q 'workspace_suffix = ENV\["WORKSPACE_DB_SUFFIX"\] ||' "$db_yml" 2>/dev/null && \
     grep -q 'workspace_file.file? ? "_#{workspace_file.read.strip}" : ""' "$db_yml" 2>/dev/null && \
     grep -q 'JSON.generate' "$db_yml" 2>/dev/null; then
+    if command -v ruby >/dev/null 2>&1; then
+      _database_yml_checksum=$(cksum < "$db_yml")
+      install_workspace_suffix_helper missing_suffixes || return 1
+      if [ "$(cksum < "$db_yml")" != "$_database_yml_checksum" ]; then
+        ok "database.yml updated: suffixed development/test databases"
+        return
+      fi
+    fi
     step "database.yml already supports workspace isolation"
     return
   fi

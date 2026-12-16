@@ -168,6 +168,45 @@ DATABASE_NAME="custom_development" render_database_yml > "$erb_rendered_path"
 parsed_development=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0))).fetch("development").fetch("database")' "$erb_rendered_path")
 assert_equal "ERB database expression still runs before the suffix" "custom_development_erb-marker" "$parsed_development"
 
+# A database.yml that Workspace already patched still gets the suffix on a
+# development/test database added later, or on an ERB name a patch from before
+# ERB support left alone. Names that already carry the suffix stay as they are.
+app_dir=$(create_fake_app "patched-then-extended")
+cd "$app_dir"
+cat > config/database.yml <<'YAML'
+<%
+  require "json"
+  workspace_file = Rails.root.join(".workspace")
+  workspace_suffix = ENV["WORKSPACE_DB_SUFFIX"] ||
+    (workspace_file.file? ? "_#{workspace_file.read.strip}" : "")
+%>
+development:
+  primary:
+    database: <%= JSON.generate("myapp_development#{workspace_suffix}") %>
+  analytics:
+    database: myapp_analytics_development
+test:
+  database: <%= ENV.fetch("APP_TEST_DATABASE", "myapp_test") %>
+production:
+  database: myapp_production
+YAML
+
+patch_output=$(patch_database_yml 2>&1)
+assert_true "extending a patched database.yml reports the update" sh -c 'printf "%s\n" "$1" | grep -q "database.yml updated"' sh "$patch_output"
+assert_false "extending a patched database.yml is not called already supported" sh -c 'printf "%s\n" "$1" | grep -q "already supports"' sh "$patch_output"
+assert_equal "existing helper is not duplicated" "1" "$(grep -c 'workspace_file = Rails.root.join(".workspace")' config/database.yml)"
+extended_patched=$(cat config/database.yml)
+patch_output=$(patch_database_yml 2>&1)
+assert_equal "second patch leaves an extended database.yml unchanged" "$extended_patched" "$(cat config/database.yml)"
+assert_true "unchanged patched database.yml is already supported" sh -c 'printf "%s\n" "$1" | grep -q "already supports workspace isolation"' sh "$patch_output"
+printf '%s' "extended" > .workspace
+extended_rendered_path="$TEST_TMP/extended-rendered-database.yml"
+render_database_yml > "$extended_rendered_path"
+assert_equal "already-suffixed database keeps one suffix" "myapp_development_extended" "$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0))).fetch("development").fetch("primary").fetch("database")' "$extended_rendered_path")"
+assert_equal "database added after the patch gets the suffix" "myapp_analytics_development_extended" "$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0))).fetch("development").fetch("analytics").fetch("database")' "$extended_rendered_path")"
+assert_equal "ERB name an older patch skipped gets the suffix" "myapp_test_extended" "$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0))).fetch("test").fetch("database")' "$extended_rendered_path")"
+assert_equal "production database in a patched file is not suffixed" "myapp_production" "$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0))).fetch("production").fetch("database")' "$extended_rendered_path")"
+
 # ── patch_database_yml: injects before legacy env vars ──────────
 
 app_dir=$(create_fake_app "has-legacy-vars")
