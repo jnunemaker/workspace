@@ -207,6 +207,30 @@ assert_equal "database added after the patch gets the suffix" "myapp_analytics_d
 assert_equal "ERB name an older patch skipped gets the suffix" "myapp_test_extended" "$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0))).fetch("test").fetch("database")' "$extended_rendered_path")"
 assert_equal "production database in a patched file is not suffixed" "myapp_production" "$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0))).fetch("production").fetch("database")' "$extended_rendered_path")"
 
+app_dir=$(create_fake_app "patched-with-aliases")
+cd "$app_dir"
+cat > config/database.yml <<'YAML'
+<%
+  require "json"
+  workspace_file = Rails.root.join(".workspace")
+  workspace_suffix = ENV["WORKSPACE_DB_SUFFIX"] ||
+    (workspace_file.file? ? "_#{workspace_file.read.strip}" : "")
+%>
+development:
+  primary:
+    database: <%= JSON.generate("myapp_development#{workspace_suffix}") %>
+  cache:
+    database: &shared_cache myapp_cache
+test:
+  primary:
+    database: ":memory:"
+  cache:
+    database: *shared_cache
+YAML
+aliases_original=$(cat config/database.yml)
+assert_true "anchors, aliases and in-memory names do not fail the patch" patch_database_yml >/dev/null 2>&1
+assert_equal "anchors, aliases and in-memory names are left as written" "$aliases_original" "$(cat config/database.yml)"
+
 # ── patch_database_yml: injects before legacy env vars ──────────
 
 app_dir=$(create_fake_app "has-legacy-vars")
