@@ -133,3 +133,24 @@ detect_foreman() {
     FOREMAN_CMD=""
   fi
 }
+
+# Find the Procfile foreman will read. It uses the last -f FILE, -f=FILE,
+# --procfile FILE or --procfile=FILE, and run's arguments follow its own
+# -f Procfile.dev.
+# Sets: FOREMAN_PROCFILE
+detect_procfile() {
+  FOREMAN_PROCFILE=Procfile.dev
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --) break ;;
+      -f|--procfile)
+        if [ "$#" -gt 1 ]; then
+          FOREMAN_PROCFILE=$2
+          shift
+        fi
+        ;;
+      -f=*|--procfile=*) FOREMAN_PROCFILE=${1#*=} ;;
+    esac
+    shift
+  done
+}
