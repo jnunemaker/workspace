@@ -399,8 +399,9 @@ wait "$other_lock_owner" 2>/dev/null || true
 rm "$git_root/.git/workspace/prune.lock"
 
 # An explicit prune waits for a busy lock like the other lifecycle commands,
-# and says so when it gives up. The automatic --quiet prune still skips.
-sleep 30 &
+# and says so when it gives up. The automatic --quiet and deferred prunes still
+# take only a free lock.
+sleep 300 &
 other_lock_owner=$!
 ln -s "$other_lock_owner" "$git_root/.git/workspace/prune.lock"
 busy_prune_output=$(cd "$git_root" && WORKSPACE_REGISTRY_LOCK_ATTEMPTS=2 sh "$WORKSPACE_HOME/lib/prune.sh" 2>&1)
@@ -414,8 +415,10 @@ assert_equal "automatic prune still skips a busy lock" "0" "$?"
 assert_equal "busy lock keeps its owner" "$other_lock_owner" "$(readlink "$git_root/.git/workspace/prune.lock")"
 stale_claim="$registry_entry.pruning.99999999"
 : > "$stale_claim"
-(cd "$TEST_TMP" && WORKSPACE_REGISTRY_LOCK_ATTEMPTS=100 sh "$WORKSPACE_HOME/lib/prune.sh" --after-delay "$git_root" >/dev/null 2>&1)
+deferred_prune_log="$TEST_TMP/deferred-prune.log"
+(cd "$TEST_TMP" && WORKSPACE_REGISTRY_LOCK_ATTEMPTS=100 sh "$WORKSPACE_HOME/lib/prune.sh" --after-delay "$git_root" >"$deferred_prune_log" 2>&1)
 assert_equal "deferred worker skips a busy lock" "0" "$?"
+assert_false "deferred worker does not retry a busy lock" grep -q 'Waiting for workspace lock' "$deferred_prune_log"
 assert_true "deferred worker leaves cleanup to the lock owner" [ -e "$stale_claim" ]
 assert_equal "deferred worker leaves the lock owner" "$other_lock_owner" "$(readlink "$git_root/.git/workspace/prune.lock")"
 waiting_prune_log="$TEST_TMP/waiting-prune.log"
