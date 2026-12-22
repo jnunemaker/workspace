@@ -385,8 +385,6 @@ YAML
   parsed_database=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0)), aliases: true).fetch("development").fetch("primary").fetch("database")' "$rendered_path")
   assert_equal "distinct YAML metacharacter identities stay distinct" "myapp_development_feature #two" "$parsed_database"
 
-  # A comment at the start of a line, such as a commented-out database, is not
-  # the end of the development or test section.
   app_dir=$(create_fake_app "unindented-comments")
   cd "$app_dir"
   cat > config/database.yml <<'YAML'
@@ -416,7 +414,20 @@ YAML
   assert_true "test database after an unindented comment is suffixed" grep -q 'database: "myapp_queue_test_stable-name"' "$rendered_path"
   assert_true "production database after a comment is not suffixed" grep -q 'database: myapp_production$' "$rendered_path"
 
-  ruby -i -pe 'if !$done && $_ == "  queue:\n"; $done = true; $_ = "# analytics, added later\n  analytics:\n    database: myapp_analytics_development\n" + $_; end' config/database.yml
+  cat > config/database.yml <<'YAML'
+<%
+  require "json"
+  workspace_file = Rails.root.join(".workspace")
+  workspace_suffix = ENV["WORKSPACE_DB_SUFFIX"] ||
+    (workspace_file.file? ? "_#{workspace_file.read.strip}" : "")
+%>
+development:
+  primary:
+    database: <%= JSON.generate("myapp_development#{workspace_suffix}") %>
+# analytics, added later
+  analytics:
+    database: myapp_analytics_development
+YAML
   patch_database_yml 2>/dev/null
   rendered=$(render_database_yml)
   printf '%s' "$rendered" > "$rendered_path"
