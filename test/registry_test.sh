@@ -412,12 +412,18 @@ EOF
 (cd "$git_root" && WORKSPACE_REGISTRY_LOCK_ATTEMPTS=2 sh "$WORKSPACE_HOME/lib/prune.sh" --quiet >/dev/null 2>&1)
 assert_equal "automatic prune still skips a busy lock" "0" "$?"
 assert_equal "busy lock keeps its owner" "$other_lock_owner" "$(readlink "$git_root/.git/workspace/prune.lock")"
+stale_claim="$registry_entry.pruning.99999999"
+: > "$stale_claim"
+(cd "$git_root" && WORKSPACE_REGISTRY_LOCK_ATTEMPTS=100 sh "$WORKSPACE_HOME/lib/prune.sh" >/dev/null 2>&1) &
+waiting_prune=$!
+sleep 1
+rm "$git_root/.git/workspace/prune.lock"
 kill "$other_lock_owner"
 wait "$other_lock_owner" 2>/dev/null || true
-rm "$git_root/.git/workspace/prune.lock"
-(cd "$git_root" && WORKSPACE_REGISTRY_LOCK_ATTEMPTS=2 sh "$WORKSPACE_HOME/lib/prune.sh" >/dev/null 2>&1)
-assert_equal "explicit prune runs once the lock is free" "0" "$?"
-assert_false "explicit prune releases the lock" [ -e "$git_root/.git/workspace/prune.lock" ]
+wait "$waiting_prune"
+assert_equal "waiting explicit prune runs once the lock is released" "0" "$?"
+assert_false "waiting explicit prune does its cleanup" [ -e "$stale_claim" ]
+assert_false "explicit prune releases the lock" [ -L "$git_root/.git/workspace/prune.lock" ]
 
 # A run left waiting after its worktree is deleted must give up instead of
 # polling a lock it can no longer use for as long as the owner stays alive.
