@@ -25,6 +25,7 @@ Review and commit the generated changes.
 EOF
   exit 0
 fi
+refuse_arguments init "$@"
 
 _path_has_symlink_component() {
   _linked_path="$1"

@@ -97,6 +97,25 @@ done
 
 standalone_workspace="$TEST_TMP/standalone-workspace"
 mkdir -p "$standalone_workspace"
+
+for bad_argument in --dry-run help extra; do
+  for update_home in "$fake_workspace" "$standalone_workspace"; do
+    printf '%s\n' "$old_version" > "$git_state"
+    rm -f "$install_marker" "$pull_marker" "$curl_marker"
+    bad_error="$TEST_TMP/update-bad-argument.err"
+    env PATH="$fake_bin:/usr/bin:/bin" WORKSPACE_HOME="$update_home" \
+      FAKE_GIT_STATE="$git_state" FAKE_GIT_UPDATE_VERSION="$new_version" \
+      FAKE_GIT_PULL_MARKER="$pull_marker" FAKE_CURL_MARKER="$curl_marker" \
+      UPDATE_INSTALL_MARKER="$install_marker" \
+      "$WORKSPACE_HOME/bin/workspace" update "$bad_argument" >/dev/null 2>"$bad_error"
+    bad_status=$?
+    assert_equal "update $bad_argument fails ($(basename "$update_home"))" "1" "$bad_status"
+    assert_true "update $bad_argument names the argument ($(basename "$update_home"))" grep -qF "does not take '$bad_argument'. Nothing was changed." "$bad_error"
+    assert_false "update $bad_argument skips git pull ($(basename "$update_home"))" [ -e "$pull_marker" ]
+    assert_false "update $bad_argument skips the installer download ($(basename "$update_home"))" [ -e "$curl_marker" ]
+    assert_false "update $bad_argument skips skill installation ($(basename "$update_home"))" [ -e "$install_marker" ]
+  done
+done
 for help_case in long short; do
   case "$help_case" in
     long) help_flag="--help" ;;
