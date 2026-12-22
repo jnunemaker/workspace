@@ -94,6 +94,13 @@ run_installer bash "$home" < "$installer"
 assert_true "zsh install creates .zshrc with bin on PATH" grep -qF "$home/.workspace/bin" "$home/.zshrc"
 assert_false "zsh install leaves .bashrc alone" grep -qF "$home/.workspace/bin" "$home/.bashrc"
 
+# A .zshrc that can't be created doesn't stop the install.
+home="$TEST_TMP/home-zshrc-dangling"
+fresh_home "$home"
+ln -s "$home/missing/zshrc" "$home/.zshrc"
+run_installer bash "$home" < "$installer"
+assert_true "zsh install with an uncreatable .zshrc still finishes" grep -q 'installed successfully' "$output"
+
 # A profile found by the fallback is not followed by the add-it-yourself line.
 home="$TEST_TMP/home-fallback"
 fresh_home "$home"

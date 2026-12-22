@@ -57,7 +57,7 @@ main() {
   PATH_ADDED=false
   if [ -n "$ZSH_VERSION" ] || [ "$(basename "${SHELL:-}")" = "zsh" ]; then
     # zsh never reads .bashrc or .profile, so create .zshrc rather than fall back.
-    [ -e "$HOME/.zshrc" ] || : > "$HOME/.zshrc"
+    [ -e "$HOME/.zshrc" ] || touch "$HOME/.zshrc" 2>/dev/null || true
     add_to_profile "$HOME/.zshrc" && PATH_ADDED=true
   elif [ -n "$BASH_VERSION" ] || [ "$(basename "${SHELL:-}")" = "bash" ]; then
     add_to_profile "$HOME/.bashrc" && PATH_ADDED=true
