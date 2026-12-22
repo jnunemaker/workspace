@@ -88,7 +88,7 @@ install_workspace_suffix_helper() {
         if (env == "development" || env == "test") &&
           line !~ /workspace_(db_)?suffix/i &&
           (match = line.match(/\A(\s+database:\s*)(.+?)\s*$/)) &&
-          match[2] !~ /\A(["'\'']?):memory:\1\z/ &&
+          match[2] !~ /\A(["'\'']?):memory:\1(\s+#.*)?\z/ &&
           (ENV["WORKSPACE_DATABASE_PATCH_MODE"] == "plain_names" || match[2] !~ /\A[&*]/) &&
           (!line.include?("<%") || (erb = match[2].match(/\A(["'\'']?)(<%=(?:(?!%>).)*%>)\1(\s+#.*)?\z/)))
           base = erb ? "(#{workspace_database_argument(erb[2])})" : workspace_database_base(match[2]).dump
