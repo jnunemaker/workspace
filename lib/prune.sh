@@ -63,7 +63,16 @@ if [ "$_prune_mode" = "--deferred" ]; then
   exit 0
 fi
 
-acquire_workspace_registry_lock || exit 0
+# Bootstrap and run prune before they take the lock themselves, so their
+# cleanup only takes a free lock. An explicit or deferred prune waits for it.
+if [ "$_prune_mode" = "--quiet" ]; then
+  acquire_workspace_registry_lock || exit 0
+else
+  wait_for_workspace_registry_lock || {
+    err "Workspace lifecycle is busy — run prune again"
+    exit 1
+  }
+fi
 release_workspace_registry_lock_on_exit
 
 # A killed prune may leave its immutable claim behind. A newer published record
