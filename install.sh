@@ -56,6 +56,8 @@ main() {
   # Try shell profiles in order of preference
   PATH_ADDED=false
   if [ -n "$ZSH_VERSION" ] || [ "$(basename "${SHELL:-}")" = "zsh" ]; then
+    # zsh reads none of the fallback profiles below.
+    [ -e "$HOME/.zshrc" ] || : > "$HOME/.zshrc"
     add_to_profile "$HOME/.zshrc" && PATH_ADDED=true
   elif [ -n "$BASH_VERSION" ] || [ "$(basename "${SHELL:-}")" = "bash" ]; then
     add_to_profile "$HOME/.bashrc" && PATH_ADDED=true
@@ -66,9 +68,10 @@ main() {
   if [ "$PATH_ADDED" = "false" ]; then
     add_to_profile "$HOME/.zshrc" 2>/dev/null ||
     add_to_profile "$HOME/.bashrc" 2>/dev/null ||
-    add_to_profile "$HOME/.profile" 2>/dev/null ||
-    echo "  Could not find a shell profile to update. Add this to your profile:"
-    echo "    $PATH_LINE"
+    add_to_profile "$HOME/.profile" 2>/dev/null || {
+      echo "  Could not find a shell profile to update. Add this to your profile:"
+      echo "    $PATH_LINE"
+    }
   fi
 
   sh "$WORKSPACE_HOME/lib/install_skill.sh"
