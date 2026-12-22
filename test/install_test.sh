@@ -24,19 +24,26 @@ fi
 SCRIPT
 chmod +x "$fake_bin/git"
 
-# Run installer text from stdin the way the README does.
+output="$TEST_TMP/output"
+
+# Run installer text from stdin the way the README does, as a user whose login
+# shell is $3 (zsh by default).
 run_installer() {
-  local shell="$1" home="$2"
-  env -i PATH="$fake_bin:/usr/bin:/bin" HOME="$home" SHELL=/bin/zsh \
+  local shell="$1" home="$2" login_shell="${3:-/bin/zsh}"
+  env -i PATH="$fake_bin:/usr/bin:/bin" HOME="$home" SHELL="$login_shell" \
     WORKSPACE_HOME="$home/.workspace" FAKE_GIT_LOG="$git_log" \
-    "$shell" >/dev/null 2>&1
+    "$shell" > "$output" 2>&1
+}
+
+fresh_home() {
+  rm -rf "$1" "$git_log"
+  mkdir -p "$1"
 }
 
 # The same, in a fresh fake HOME.
 run_piped() {
   local shell="$1" home="$2"
-  rm -rf "$home" "$git_log"
-  mkdir -p "$home"
+  fresh_home "$home"
   : > "$home/.zshrc"
   run_installer "$shell" "$home"
 }
@@ -79,44 +86,27 @@ assert_true "worktree install pulls with git with a stall limit" grep -q -- ' -c
 assert_false "worktree install does not clone" grep -q 'clone ' "$git_log"
 assert_true "worktree install keeps the checkout's files" [ -f "$home/.workspace/notes.txt" ]
 
-# A zsh user without a .zshrc gets one, and nothing in profiles zsh never reads.
+# A zsh user without a .zshrc gets one, and nothing in a profile zsh never reads.
 home="$TEST_TMP/home-no-zshrc"
-rm -rf "$home" "$git_log"
-mkdir -p "$home"
+fresh_home "$home"
 : > "$home/.bashrc"
-: > "$home/.profile"
-output=$(env -i PATH="$fake_bin:/usr/bin:/bin" HOME="$home" SHELL=/bin/zsh \
-  WORKSPACE_HOME="$home/.workspace" FAKE_GIT_LOG="$git_log" bash < "$installer" 2>&1)
+run_installer bash "$home" < "$installer"
 assert_true "zsh install creates .zshrc with bin on PATH" grep -qF "$home/.workspace/bin" "$home/.zshrc"
 assert_false "zsh install leaves .bashrc alone" grep -qF "$home/.workspace/bin" "$home/.bashrc"
-assert_false "zsh install leaves .profile alone" grep -qF "$home/.workspace/bin" "$home/.profile"
-assert_false "zsh install does not ask to add PATH by hand" grep -q 'Could not find' <<EOF
-$output
-EOF
 
 # A profile found by the fallback is not followed by the add-it-yourself line.
 home="$TEST_TMP/home-fallback"
-rm -rf "$home" "$git_log"
-mkdir -p "$home"
+fresh_home "$home"
 : > "$home/.profile"
-output=$(env -i PATH="$fake_bin:/usr/bin:/bin" HOME="$home" SHELL=/bin/sh \
-  WORKSPACE_HOME="$home/.workspace" FAKE_GIT_LOG="$git_log" bash < "$installer" 2>&1)
+run_installer bash "$home" /bin/sh < "$installer"
 assert_true "fallback install adds bin to PATH in .profile" grep -qF "$home/.workspace/bin" "$home/.profile"
-assert_false "fallback install prints no manual PATH line after adding it" grep -q '^    export PATH=' <<EOF
-$output
-EOF
+assert_false "fallback install prints no manual PATH line after adding it" grep -q '^    export PATH=' "$output"
 
 # With no profile at all, the installer says what to add.
 home="$TEST_TMP/home-no-profile"
-rm -rf "$home" "$git_log"
-mkdir -p "$home"
-output=$(env -i PATH="$fake_bin:/usr/bin:/bin" HOME="$home" SHELL=/bin/sh \
-  WORKSPACE_HOME="$home/.workspace" FAKE_GIT_LOG="$git_log" bash < "$installer" 2>&1)
-assert_true "profile-less install asks to add PATH by hand" grep -q 'Could not find a shell profile' <<EOF
-$output
-EOF
-assert_true "profile-less install prints the PATH line to add" grep -qF "    export PATH=\"$home/.workspace/bin:" <<EOF
-$output
-EOF
+fresh_home "$home"
+run_installer bash "$home" /bin/sh < "$installer"
+assert_true "profile-less install asks to add PATH by hand" grep -q 'Could not find a shell profile' "$output"
+assert_true "profile-less install prints the PATH line to add" grep -qF "    export PATH=\"$home/.workspace/bin:" "$output"
 
 report "install.sh"

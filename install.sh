@@ -56,7 +56,7 @@ main() {
   # Try shell profiles in order of preference
   PATH_ADDED=false
   if [ -n "$ZSH_VERSION" ] || [ "$(basename "${SHELL:-}")" = "zsh" ]; then
-    # zsh reads none of the fallback profiles below.
+    # zsh never reads .bashrc or .profile, so create .zshrc rather than fall back.
     [ -e "$HOME/.zshrc" ] || : > "$HOME/.zshrc"
     add_to_profile "$HOME/.zshrc" && PATH_ADDED=true
   elif [ -n "$BASH_VERSION" ] || [ "$(basename "${SHELL:-}")" = "bash" ]; then
