@@ -385,6 +385,44 @@ YAML
   parsed_database=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0)), aliases: true).fetch("development").fetch("primary").fetch("database")' "$rendered_path")
   assert_equal "distinct YAML metacharacter identities stay distinct" "myapp_development_feature #two" "$parsed_database"
 
+  # A comment at the start of a line, such as a commented-out database, is not
+  # the end of the development or test section.
+  app_dir=$(create_fake_app "unindented-comments")
+  cd "$app_dir"
+  cat > config/database.yml <<'YAML'
+development:
+  primary:
+    database: myapp_development
+# cache:
+#   database: myapp_cache_development
+  queue:
+    database: myapp_queue_development
+
+test:
+  primary:
+    database: myapp_test
+#
+  queue:
+    database: myapp_queue_test
+
+production:
+  database: myapp_production
+YAML
+  patch_database_yml 2>/dev/null
+  printf '%s' "stable-name" > .workspace
+  rendered=$(render_database_yml)
+  printf '%s' "$rendered" > "$rendered_path"
+  assert_true "development database after an unindented comment is suffixed" grep -q 'database: "myapp_queue_development_stable-name"' "$rendered_path"
+  assert_true "test database after an unindented comment is suffixed" grep -q 'database: "myapp_queue_test_stable-name"' "$rendered_path"
+  assert_true "production database after a comment is not suffixed" grep -q 'database: myapp_production$' "$rendered_path"
+
+  ruby -i -pe 'if !$done && $_ == "  queue:\n"; $done = true; $_ = "# analytics, added later\n  analytics:\n    database: myapp_analytics_development\n" + $_; end' config/database.yml
+  patch_database_yml 2>/dev/null
+  rendered=$(render_database_yml)
+  printf '%s' "$rendered" > "$rendered_path"
+  assert_true "a database added after a comment in a patched file is suffixed" grep -q 'database: "myapp_analytics_development_stable-name"' "$rendered_path"
+  rm -f .workspace
+
   app_dir=$(create_fake_app "quoted-database-names")
   cd "$app_dir"
   cat > config/database.yml <<'YAML'
