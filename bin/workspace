@@ -131,8 +131,8 @@ EOF
       exit 0
     fi
     if [ "$#" -gt 0 ]; then
-      echo "workspace update does not take '$1'. Nothing was changed." >&2
-      echo "See workspace update --help" >&2
+      printf "  error: workspace update does not take '%s'. Nothing was changed.\n" "$1" >&2
+      printf "  error: See workspace update --help\n" >&2
       exit 1
     fi
     echo "Checking for workspace CLI updates..."
