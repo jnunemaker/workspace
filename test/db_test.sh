@@ -403,7 +403,7 @@ YAML
   assert_equal "single-quoted database base keeps its exact name" "quoted test_stable-name" "$parsed_test"
 
   # SQLite's in-memory database is per process, so it needs no suffix.
-  for in_memory_name in '":memory:"' ':memory:' "':memory:' # per process"; do
+  for in_memory_name in '":memory:"' "':memory:'" '":memory:" # per process'; do
     app_dir=$(create_fake_app "in-memory-test-database")
     cd "$app_dir"
     cat > config/database.yml <<YAML
