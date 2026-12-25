@@ -402,6 +402,22 @@ YAML
   assert_equal "double-quoted database base keeps its exact name" "quoted development_stable-name" "$parsed_development"
   assert_equal "single-quoted database base keeps its exact name" "quoted test_stable-name" "$parsed_test"
 
+  # SQLite's in-memory database is per process, so it needs no suffix.
+  for in_memory_name in '":memory:"' "':memory:'" '":memory:" # per process'; do
+    app_dir=$(create_fake_app "in-memory-test-database")
+    cd "$app_dir"
+    cat > config/database.yml <<YAML
+development:
+  database: storage/development.sqlite3
+test:
+  database: $in_memory_name
+YAML
+    assert_true "first patch succeeds with test database $in_memory_name" patch_database_yml >/dev/null 2>&1
+    assert_true "first patch suffixes the development database beside $in_memory_name" grep -qF 'JSON.generate("storage/development.sqlite3#{workspace_suffix}")' config/database.yml
+    assert_true "first patch leaves test database $in_memory_name as written" grep -qxF "  database: $in_memory_name" config/database.yml
+    rm -rf "$app_dir"
+  done
+
   # Atomic replacement must leave the live file unchanged if a same-directory
   # temporary file cannot be created.
   app_dir=$(create_fake_app "atomic-patch-failure")
