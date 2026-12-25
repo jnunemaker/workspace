@@ -97,6 +97,23 @@ done
 
 standalone_workspace="$TEST_TMP/standalone-workspace"
 mkdir -p "$standalone_workspace"
+
+for update_home in "$fake_workspace" "$standalone_workspace"; do
+  install_kind=$(basename "$update_home")
+  printf '%s\n' "$old_version" > "$git_state"
+  rm -f "$install_marker" "$pull_marker" "$curl_marker"
+  bad_error="$TEST_TMP/update-bad-argument.err"
+  env PATH="$fake_bin:/usr/bin:/bin" WORKSPACE_HOME="$update_home" \
+    FAKE_GIT_STATE="$git_state" FAKE_GIT_UPDATE_VERSION="$new_version" \
+    FAKE_GIT_PULL_MARKER="$pull_marker" FAKE_CURL_MARKER="$curl_marker" \
+    UPDATE_INSTALL_MARKER="$install_marker" \
+    "$WORKSPACE_HOME/bin/workspace" update --dry-run >/dev/null 2>"$bad_error"
+  assert_equal "update --dry-run fails ($install_kind)" "1" "$?"
+  assert_true "update --dry-run names the argument ($install_kind)" grep -qF "  error: workspace update does not take '--dry-run'. Nothing was changed." "$bad_error"
+  assert_false "update --dry-run skips git pull ($install_kind)" [ -e "$pull_marker" ]
+  assert_false "update --dry-run skips the installer download ($install_kind)" [ -e "$curl_marker" ]
+  assert_false "update --dry-run skips skill installation ($install_kind)" [ -e "$install_marker" ]
+done
 for help_case in long short; do
   case "$help_case" in
     long) help_flag="--help" ;;

@@ -83,4 +83,21 @@ assert_equal "archive with no arguments still runs" "0" "$?"
 assert_true "archive with no arguments still drops databases" grep -q 'db:drop' "$WORKSPACE_TEST_RAILS_LOG"
 assert_equal "archive with no arguments removes the registration" "0" "$(registered_count "$app/app")"
 
+# init
+
+init_app="$TEST_TMP/args-init"
+mkdir -p "$init_app/config"
+printf 'development:\n  database: app_development\n' > "$init_app/config/database.yml"
+commit_git_repo "$init_app"
+for bad_argument in --dry-run help extra; do
+  output=$(cd "$init_app" && "$WORKSPACE_HOME/bin/workspace" init "$bad_argument" 2>&1)
+  assert_equal "init $bad_argument fails" "1" "$?"
+  case "$output" in
+    *"does not take '$bad_argument'. Nothing was changed."*) names=yes ;;
+    *) names=no ;;
+  esac
+  assert_equal "init $bad_argument names the argument" "yes" "$names"
+  assert_equal "init $bad_argument changes no project files" "" "$(git -C "$init_app" status --porcelain)"
+done
+
 report "lifecycle arguments"

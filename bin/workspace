@@ -130,6 +130,11 @@ Run workspace init separately to refresh generated project files.
 EOF
       exit 0
     fi
+    if [ "$#" -gt 0 ]; then
+      printf "  error: workspace update does not take '%s'. Nothing was changed.\n" "$1" >&2
+      printf "  error: See workspace update --help\n" >&2
+      exit 1
+    fi
     echo "Checking for workspace CLI updates..."
     # -e, not -d: .git is a file in a linked worktree or submodule.
     if [ -e "$WORKSPACE_HOME/.git" ]; then
