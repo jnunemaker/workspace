@@ -398,6 +398,45 @@ kill "$other_lock_owner"
 wait "$other_lock_owner" 2>/dev/null || true
 rm "$git_root/.git/workspace/prune.lock"
 
+# An explicit prune waits for a busy lock like the other lifecycle commands,
+# and says so when it gives up. The automatic --quiet and deferred prunes still
+# take only a free lock.
+sleep 300 &
+other_lock_owner=$!
+ln -s "$other_lock_owner" "$git_root/.git/workspace/prune.lock"
+busy_prune_output=$(cd "$git_root" && WORKSPACE_REGISTRY_LOCK_ATTEMPTS=2 sh "$WORKSPACE_HOME/lib/prune.sh" 2>&1)
+busy_prune_status=$?
+assert_equal "explicit prune fails while the lock stays busy" "1" "$busy_prune_status"
+assert_true "explicit prune says the lifecycle is busy" grep -q 'busy' <<EOF
+$busy_prune_output
+EOF
+(cd "$git_root" && WORKSPACE_REGISTRY_LOCK_ATTEMPTS=2 sh "$WORKSPACE_HOME/lib/prune.sh" --quiet >/dev/null 2>&1)
+assert_equal "automatic prune still skips a busy lock" "0" "$?"
+assert_equal "busy lock keeps its owner" "$other_lock_owner" "$(readlink "$git_root/.git/workspace/prune.lock")"
+stale_claim="$registry_entry.pruning.99999999"
+: > "$stale_claim"
+deferred_prune_log="$TEST_TMP/deferred-prune.log"
+(cd "$TEST_TMP" && WORKSPACE_REGISTRY_LOCK_ATTEMPTS=100 sh "$WORKSPACE_HOME/lib/prune.sh" --after-delay "$git_root" >"$deferred_prune_log" 2>&1)
+assert_equal "deferred worker skips a busy lock" "0" "$?"
+assert_false "deferred worker does not retry a busy lock" grep -q 'Waiting for workspace lock' "$deferred_prune_log"
+assert_true "deferred worker leaves cleanup to the lock owner" [ -e "$stale_claim" ]
+assert_equal "deferred worker leaves the lock owner" "$other_lock_owner" "$(readlink "$git_root/.git/workspace/prune.lock")"
+waiting_prune_log="$TEST_TMP/waiting-prune.log"
+(cd "$git_root" && WORKSPACE_REGISTRY_LOCK_ATTEMPTS=600 sh "$WORKSPACE_HOME/lib/prune.sh" >/dev/null 2>"$waiting_prune_log") &
+waiting_prune=$!
+for _ in $(seq 1 300); do
+  grep -q 'Waiting for workspace lock' "$waiting_prune_log" 2>/dev/null && break
+  sleep 0.1
+done
+assert_true "explicit prune retries a busy lock" grep -q 'Waiting for workspace lock' "$waiting_prune_log"
+rm "$git_root/.git/workspace/prune.lock"
+kill "$other_lock_owner"
+wait "$other_lock_owner" 2>/dev/null || true
+wait "$waiting_prune"
+assert_equal "waiting explicit prune runs once the lock is released" "0" "$?"
+assert_false "waiting explicit prune does its cleanup" [ -e "$stale_claim" ]
+assert_false "explicit prune releases the lock" [ -L "$git_root/.git/workspace/prune.lock" ]
+
 # A run left waiting after its worktree is deleted must give up instead of
 # polling a lock it can no longer use for as long as the owner stays alive.
 sleep 300 &
@@ -575,7 +614,7 @@ assert_false "successful archive removes an invalid-port registry record" [ -e "
 assert_true "invalid registered port does not prevent database cleanup" grep -q '^development:_invalid-port:db:drop$' "$prune_log"
 
 ln -s "$$" "$git_root/.git/workspace/prune.lock"
-PATH="$fake_bin:$PATH" WORKSPACE_TEST_PRUNE_LOG="$prune_log" sh "$WORKSPACE_HOME/lib/prune.sh"
+PATH="$fake_bin:$PATH" WORKSPACE_REGISTRY_LOCK_ATTEMPTS=1 WORKSPACE_TEST_PRUNE_LOG="$prune_log" sh "$WORKSPACE_HOME/lib/prune.sh" 2>/dev/null
 assert_true "overlapping prune leaves registry to lock owner" [ -f "$registry_entry" ]
 rm "$git_root/.git/workspace/prune.lock"
 

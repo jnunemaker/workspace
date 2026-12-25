@@ -49,7 +49,6 @@ if [ "$_prune_mode" = "--after-delay" ]; then
   _prune_root="$2"
   sleep 5
   cd "$_prune_root" 2>/dev/null || exit 0
-  _prune_mode=""
 fi
 
 resolve_workspace
@@ -63,7 +62,18 @@ if [ "$_prune_mode" = "--deferred" ]; then
   exit 0
 fi
 
-acquire_workspace_registry_lock || exit 0
+# Automatic cleanups only take a free lock: bootstrap and run wait for it right
+# after, and every ended session starts its own deferred worker, which should
+# not poll in the background. Only an explicit prune waits.
+case "$_prune_mode" in
+  --quiet|--after-delay) acquire_workspace_registry_lock || exit 0 ;;
+  *)
+    wait_for_workspace_registry_lock || {
+      err "Workspace lifecycle is busy — run prune again"
+      exit 1
+    }
+    ;;
+esac
 release_workspace_registry_lock_on_exit
 
 # A killed prune may leave its immutable claim behind. A newer published record
