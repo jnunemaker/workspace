@@ -75,7 +75,7 @@ install_workspace_suffix_helper() {
       content = content.lines.map do |line|
         if line =~ /\A(development|test|staging|production):/
           env = $1.dup
-        elsif line =~ /\A\S/ && line !~ /\A\s/
+        elsif line =~ /\A[^\s#]/
           env = nil
         end
 
