@@ -38,6 +38,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Test CI reuse rules
+        if: matrix.os == 'ubuntu-latest'
+        run: ruby .github/ci/already_tested_test.rb
       - name: Record the checked-out tree
         id: tree
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && matrix.os == 'ubuntu-latest'
