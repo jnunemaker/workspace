@@ -6,7 +6,31 @@ on:
   pull_request:
 
 jobs:
+  already-tested:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/ci
+      - name: Check for a passing run on the same files
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: timeout 30s ruby .github/ci/already_tested.rb >> "$GITHUB_OUTPUT"
+
   test:
+    needs: already-tested
+    if: ${{ !cancelled() && needs.already-tested.outputs.tested != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -14,4 +38,22 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Test CI reuse rules
+        if: matrix.os == 'ubuntu-latest'
+        run: ruby .github/ci/already_tested_test.rb
+      - name: Record the checked-out tree
+        id: tree
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && matrix.os == 'ubuntu-latest'
+        continue-on-error: true
+        run: |
+          git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/tested-tree"
+          echo "sha=$(cat "$RUNNER_TEMP/tested-tree")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: steps.tree.outputs.sha != ''
+        continue-on-error: true
+        with:
+          name: tested-${{ github.event.pull_request.number }}-${{ steps.tree.outputs.sha }}
+          path: ${{ runner.temp }}/tested-tree
+          retention-days: 7
+          overwrite: true
       - run: sh test/run_tests.sh
